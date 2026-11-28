@@ -334,8 +334,10 @@ compatibility alias `reader.drain()`) to take one ready event without blocking.
 After a poll, repeated `reader.pop()` calls consume events already buffered by
 an earlier read without issuing another poll or read. Both return `null` when
 nothing is available. Event reads and waits retry `EINTR` internally; an
-interrupted syscall is never returned as an error. `nextReady()`/`wait()` also
-map a non-blocking `EAGAIN` race to `null`.
+interrupted syscall is never returned as an error. A non-negative
+`reader.wait(timeout)` is an absolute monotonic deadline, so repeated `EINTR`
+interruptions do not restart the full timeout. `nextReady()`/`wait()` also map
+a non-blocking `EAGAIN` race to `null`.
 
 An atomic commit that touches multiple CRTCs produces one page-flip event per
 CRTC. All of them carry the same `user_data`, so use `flip.crtc_id` to find the

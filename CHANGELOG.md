@@ -8,6 +8,9 @@
   discarded instead of leaving the reader stuck. `readEvent`/`waitEvent`
   return `error.DeviceClosed` for a closed handle, and `EventReader` documents
   that `EINTR` from poll/read is retried internally and never surfaced.
+  `waitEvent` now treats a non-negative timeout as an absolute monotonic
+  deadline, so an interrupted poll retries with the remaining time instead of
+  restarting the full timeout.
 - Device: document the move-only ownership contract, add `isOpen`, `move`,
   `takeFd` and `clone`, and add `error.DeviceClosed`. `ioctl` and
   `getDeviceInfo` now return `error.DeviceClosed` without touching the fd for

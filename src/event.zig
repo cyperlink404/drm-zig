@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const linux = std.os.linux;
 const posix = std.posix;
 const uapi = @import("uapi.zig");
 const Device = @import("device.zig").Device;
@@ -192,32 +193,82 @@ pub fn readEvent(device: *Device) !Event {
     }
 }
 
+fn monotonicNanos() !u64 {
+    var ts: linux.timespec = undefined;
+    while (true) {
+        const rc = linux.clock_gettime(.MONOTONIC, &ts);
+        switch (linux.errno(rc)) {
+            .SUCCESS => break,
+            .INTR => continue,
+            else => return error.DeviceError,
+        }
+    }
+
+    const sec: u64 = @intCast(ts.sec);
+    const nsec: u64 = @intCast(ts.nsec);
+    return (sec *| 1_000_000_000) +| nsec;
+}
+
 /// Wait up to `timeout_ms` for an event and read it. Returns `null` on
 /// timeout. A negative timeout blocks indefinitely.
 ///
-/// `poll(2)` and the subsequent `read(2)` retry `EINTR` internally, so an
-/// interrupted wait continues with the same timeout semantics rather than
-/// returning `error.Interrupted`. A closed device returns
-/// `error.DeviceClosed`.
+/// `EINTR` is retried internally, so it is never returned. Unlike a plain
+/// `poll(2)` retry, a non-negative timeout is an absolute monotonic deadline:
+/// after an interrupted wait the remaining time is recomputed instead of
+/// restarting the full timeout. The result is rounded up to poll's millisecond
+/// granularity, so the deadline can overshoot by less than 1 ms plus scheduler
+/// latency. A closed device returns `error.DeviceClosed`.
 pub fn waitEvent(device: *Device, timeout_ms: i32) !?Event {
     if (device.fd < 0) return error.DeviceClosed;
     if (device.event_start != device.event_end) return try readEvent(device);
 
-    var fds = [_]posix.pollfd{.{
+    var fds: [1]posix.pollfd = .{.{
         .fd = device.fd,
         .events = @intCast(posix.POLL.IN),
         .revents = 0,
     }};
 
-    // std.posix.poll retries EINTR internally.
-    const ready = try posix.poll(&fds, timeout_ms);
-    if (ready == 0) return null;
+    const nfds = std.math.cast(posix.nfds_t, fds.len) orelse
+        return error.SystemResources;
 
-    if ((fds[0].revents & @as(i16, @intCast(posix.POLL.ERR | posix.POLL.HUP | posix.POLL.NVAL))) != 0) {
-        return error.DeviceError;
+    var deadline: ?u64 = null;
+    if (timeout_ms > 0) {
+        const timeout_ns = @as(u64, @intCast(timeout_ms)) *| 1_000_000;
+        deadline = (try monotonicNanos()) +| timeout_ns;
     }
 
-    return try readEvent(device);
+    while (true) {
+        var poll_timeout: i32 = -1;
+        if (deadline) |absolute| {
+            const now = try monotonicNanos();
+            if (now >= absolute) return null;
+
+            const remaining_ns = absolute - now;
+            const remaining_ms = (remaining_ns + 999_999) / 1_000_000;
+            poll_timeout = std.math.cast(i32, remaining_ms) orelse
+                std.math.maxInt(i32);
+        } else if (timeout_ms == 0) {
+            poll_timeout = 0;
+        }
+
+        const rc = posix.system.poll(&fds, nfds, poll_timeout);
+        switch (linux.errno(rc)) {
+            .SUCCESS => {
+                const ready: usize = @intCast(rc);
+                if (ready == 0) return null;
+
+                if ((fds[0].revents & @as(i16, @intCast(posix.POLL.ERR | posix.POLL.HUP | posix.POLL.NVAL))) != 0) {
+                    return error.DeviceError;
+                }
+                return try readEvent(device);
+            },
+            .INTR => continue,
+            .FAULT => unreachable,
+            .INVAL => unreachable,
+            .NOMEM => return error.SystemResources,
+            else => |err| return posix.unexpectedErrno(err),
+        }
+    }
 }
 
 /// A small event iterator. It is a thin wrapper around the device's buffered
@@ -250,7 +301,8 @@ pub const Reader = struct {
     }
 
     /// Wait for an event, returning `null` on timeout (or when a non-blocking
-    /// fd is drained between the poll and the read).
+    /// fd is drained between the poll and the read). A non-negative timeout is
+    /// an absolute deadline; `EINTR` retries do not restart it.
     pub fn wait(self: *Reader, timeout_ms: i32) !?Event {
         return waitEvent(self.device, timeout_ms) catch |err| switch (err) {
             error.WouldBlock => null,
