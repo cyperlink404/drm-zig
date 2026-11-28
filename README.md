@@ -28,18 +28,8 @@ typed object ids and no C ABI.
 
 This package is a **low-level Linux DRM/KMS library**. It covers the layer
 occupied by libdrm and drm-rs: ioctl wrappers, KMS objects, atomic requests,
-buffer import, sync objects and events.
-
-Higher layers are intentionally out of scope:
-
-- `DrmOutput` / `DrmSurface` state machines
-- `DrmCompositor`, plane allocation, damage tracking
-- GBM / EGL / Vulkan allocation and rendering
-- udev hotplug and libseat/logind session management
-- vendor-specific libdrm helpers (`libdrm_amdgpu`, `libdrm_intel`, ...)
-- C ABI / non-Linux platforms
-
-Those belong in a compositor backend built on top of this library.
+buffer import, sync objects and events. The public API is Zig-native with
+explicit ownership, caller-provided allocators and typed object ids.
 
 ## Requirements
 
@@ -245,8 +235,7 @@ const modifier_name = drm.format_names.modifierName(modifier);
 
 `libdrm` contains a lot of historical baggage: kernel UAPI mirrors, vendor
 command-submission helpers, legacy APIs and tests. This project mirrors the
-modern KMS subset and leaves allocation/rendering to GBM, EGL, Vulkan or a
-renderer of your choice.
+modern KMS subset used by compositors.
 
 `src/uapi.zig` contains the exact kernel struct layouts and ioctl numbers from
 `drm/drm.h` and `drm/drm_mode.h`. `src/fourcc.zig` is generated from
@@ -254,10 +243,8 @@ renderer of your choice.
 of that header's token-pasting modifier macros. The rest of the code is normal
 Zig: ownership is explicit and object property sets are exposed by name.
 
-Compared with drm-rs/Smithay's backend, the split is intentional:
-
-- this library: raw UAPI + KMS object wrappers + atomic request builder
-- higher layer: output/compositor state machines, GBM/EGL, session management
+The library implements the low-level UAPI, KMS object wrappers and the atomic
+request builder.
 
 ## Regenerating generated sources
 
