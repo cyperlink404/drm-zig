@@ -2,6 +2,9 @@ name: KMS
 
 on:
   workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
   schedule:
     # Weekly, so vkms coverage does not silently rot.
     - cron: "17 4 * * 1"

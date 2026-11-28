@@ -1,10 +1,11 @@
 # drm-zig
 
 [![CI](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml/badge.svg)](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml)
+[![KMS](https://github.com/cyperlink404/drm-zig/actions/workflows/kms.yml/badge.svg)](https://github.com/cyperlink404/drm-zig/actions/workflows/kms.yml)
 
-> **Status: experimental 0.x.** API may change between minor releases. The KMS
-> integration test target is included, but real modeset validation is opt-in
-> and hardware coverage is limited.
+> **Status: experimental 0.x.** API may change between minor releases. KMS
+> integration is tested on vkms in CI; real hardware modeset validation remains
+> opt-in.
 
 A small, dependency-free implementation of the Linux DRM/KMS userspace API for
 Wayland compositor backends, written in Zig. It speaks the DRM UAPI directly and
@@ -23,7 +24,7 @@ Current release: **0.2.0** (Linux, Zig 0.17.x).
 | Sync | buffered `EventReader`, vblank, CRTC sequence, syncobj/timeline |
 | Legacy | SETCRTC/SETPLANE/PAGE_FLIP, cursor, gamma, ADDFB/GETFB/CLOSEFB |
 | Extras | leases, writeback, typed handles and property values, format/modifier names |
-| CI | Linux + Zig 0.17.1, unit tests + external package consumer |
+| CI | Linux + Zig 0.17.1, unit tests, package consumer, vkms KMS integration |
 
 The public API is Zig-native: explicit ownership, caller-provided allocators,
 typed object ids and no C ABI.
@@ -62,10 +63,11 @@ sudo modprobe vkms
 zig build test-kms -- /dev/dri/card1
 ```
 
-This target is not part of the default CI run; use a dedicated vkms card rather
-than a card driving your desktop. KMS integration coverage is therefore
-limited: `zig build check` compiles the test, but real modeset validation remains
-explicitly opt-in.
+The separate `KMS` GitHub Actions workflow loads vkms and runs this test on
+GitHub-hosted Ubuntu for pushes, pull requests and a weekly schedule. It can
+also be triggered manually with `gh workflow run kms.yml`. Local real-hardware
+modeset validation remains opt-in; use a dedicated vkms card or spare device
+rather than a card driving your desktop.
 
 This produces:
 

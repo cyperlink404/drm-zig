@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- CI: add a `KMS` GitHub Actions workflow that loads vkms on a hosted Ubuntu
+  runner and runs the integration test (atomic modeset, page flip, cursor and
+  DMA-BUF import) on pushes, pull requests and a weekly schedule.
+
 ## 0.2.0 - 2026-11-28
 
 This release supersedes the withdrawn `v0.1.3` tag. `Connector.possibleCrtcs()`
