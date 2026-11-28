@@ -51,6 +51,10 @@ test "Resources.filterCrtcs selects ids by mask" {
         filtered,
     );
 
+    const filtered_via_filter = try filter.crtcs(&resources, std.testing.allocator);
+    defer std.testing.allocator.free(filtered_via_filter);
+    try std.testing.expectEqualSlices(drm.CrtcId, filtered, filtered_via_filter);
+
     const none = try resources.filterCrtcs(.{ .mask = 0 }, std.testing.allocator);
     defer std.testing.allocator.free(none);
     try std.testing.expectEqual(@as(usize, 0), none.len);

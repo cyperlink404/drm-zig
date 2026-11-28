@@ -33,6 +33,17 @@ pub const CrtcListFilter = struct {
         }
         return false;
     }
+
+    /// Return the CRTC ids selected by this filter, in resource-list order.
+    /// The returned slice is allocated with `allocator` and owned by the
+    /// caller. Shorthand for `resources.filterCrtcs(self, allocator)`.
+    pub fn crtcs(
+        self: CrtcListFilter,
+        resources: *const Resources,
+        allocator: std.mem.Allocator,
+    ) ![]handles.CrtcId {
+        return resources.filterCrtcs(self, allocator);
+    }
 };
 
 pub const Resources = struct {

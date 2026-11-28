@@ -6,7 +6,7 @@ A small, dependency-free implementation of the Linux DRM/KMS userspace API for
 Wayland compositor backends, written in Zig. It speaks the DRM UAPI directly and
 does **not** link to libdrm.
 
-Current release: **0.1.0** (Linux, Zig 0.17.x).
+Current release: **0.1.1** (Linux, Zig 0.17.x).
 
 ## What you get
 
@@ -15,7 +15,7 @@ Current release: **0.1.0** (Linux, Zig 0.17.x).
 | Device | open/from fd, version, caps, master/auth, client info, sysfs/PCI ids, dev major/minor, enumeration |
 | KMS | resources, connector/encoder/CRTC/plane, modes, properties, blobs, `IN_FORMATS` |
 | Atomic | request builder, test-only commits, `IN_FENCE_FD` / `OUT_FENCE_PTR` helpers |
-| Buffers | dumb buffers, multi-plane framebuffers, modifiers, PRIME, GEM flink/open/close |
+| Buffers | dumb buffers, RAII `ScanoutBuffer`, multi-plane framebuffers, modifiers, PRIME, GEM flink/open/close |
 | Sync | buffered `EventReader`, vblank, CRTC sequence, syncobj/timeline |
 | Legacy | SETCRTC/SETPLANE/PAGE_FLIP, cursor, gamma, ADDFB/GETFB/CLOSEFB |
 | Extras | leases, writeback, typed handles and property values, format/modifier names |
@@ -92,8 +92,8 @@ For a released tag, add it to `build.zig.zon`:
 ```zig
 .dependencies = .{
     .drm_zig = .{
-        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.0",
-        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.0
+        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.1",
+        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.1
     },
 },
 ```
@@ -136,8 +136,15 @@ const exe = b.addExecutable(.{
 ```zig
 const drm = @import("drm");
 
-var dev = try drm.Device.open("/dev/dri/card0");
+var dev = try drm.Device.open("/dev/dri/card0"); // requires atomic
 defer dev.close();
+
+// Legacy-only driver/backend: skip DRM_CLIENT_CAP_ATOMIC.
+var legacy = try drm.Device.openWithOptions("/dev/dri/card0", .{
+    .require_atomic = false,
+    .universal_planes = false,
+});
+defer legacy.close();
 
 const info = try dev.getDeviceInfo(allocator);
 defer info.deinit(allocator);
@@ -145,6 +152,10 @@ defer info.deinit(allocator);
 const devices = try drm.listDevices(io, allocator);
 defer drm.enumerate.freeDevices(devices, allocator);
 ```
+
+When a compositor receives an fd from libseat/logind, use `Device.fromFd`
+(atomic required) or `Device.fromFdWithOptions` with the same options. The fd is
+closed if setup fails.
 
 ### Resources and typed ids
 
@@ -163,6 +174,16 @@ const crtc = try drm.Crtc.get(&dev, encoder.crtc_id.?, allocator);
 Object ids are typed (`ConnectorId`, `CrtcId`, `PlaneId`, `FramebufferId`,
 `PropertyId`, `BlobId`, ...). At ioctl boundaries use `.value()`; construct with
 `ConnectorId.from(raw)` etc.
+
+A connector's `possible_crtcs` mask can be resolved directly from the filter:
+
+```zig
+const filter = drm.CrtcListFilter{ .mask = connector.possible_crtcs };
+const crtcs = try filter.crtcs(&res, allocator);
+defer allocator.free(crtcs);
+```
+
+`res.filterCrtcs(filter, allocator)` is equivalent.
 
 ### Atomic commit and framebuffers
 
@@ -195,6 +216,27 @@ try req.commit(&dev, .{
 }, user_data);
 ```
 
+`Request` keeps its commit staging arrays and reuses their capacity, so repeated
+page-flip commits do not allocate after the first one. To reuse the request
+itself for a new frame, call `req.clear()` and set the properties again.
+
+For the common dumb-buffer case, `ScanoutBuffer` owns the buffer and its
+framebuffer and destroys them in the correct order:
+
+```zig
+var scanout = try drm.ScanoutBuffer.create(
+    &dev,
+    width,
+    height,
+    32,
+    drm.fourcc.XRGB8888,
+);
+defer scanout.deinit();
+
+scanout.dumb.fill(0x00204080);
+// Use scanout.framebuffer.id (or scanout.dumb.handle) in the atomic request.
+```
+
 ### Events
 
 ```zig
@@ -208,6 +250,9 @@ while (try reader.next()) |event| {
     }
 }
 ```
+
+When the main loop already polls the fd, use `reader.drain()` to take one
+ready event without blocking. It returns `null` if nothing is queued.
 
 ### Sync objects and explicit fences
 
@@ -268,7 +313,12 @@ zig build
 zig build -Doptimize=ReleaseSafe
 ```
 
-`v0.1.0` is tagged. See `RELEASING.md` for the release checklist.
+`v0.1.1` is tagged. See `RELEASING.md` for the release checklist.
+
+Releases use explicit semver tags and every user-visible change is recorded in
+`CHANGELOG.md`. Between tags, changes to the core `Device`, `AtomicRequest` and
+`Event` types are additive unless a breaking change is called out in the
+changelog. Consumers that pin a tag or commit therefore do not follow `main`.
 
 ## Layout
 

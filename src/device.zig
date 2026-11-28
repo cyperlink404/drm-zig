@@ -85,6 +85,20 @@ pub const PrimeFlag = struct {
 };
 
 pub const Device = struct {
+    /// Options for `openWithOptions` and `fromFdWithOptions`.
+    pub const OpenOptions = struct {
+        /// Request `DRM_CLIENT_CAP_ATOMIC` and fail with
+        /// `error.AtomicNotSupported` when the driver does not support it.
+        ///
+        /// Set this to false for legacy-only drivers/backends. Atomic commits
+        /// are unavailable in that case.
+        require_atomic: bool = true,
+        /// Request `DRM_CLIENT_CAP_UNIVERSAL_PLANES`. Atomic clients get this
+        /// capability implicitly from the kernel; it is primarily useful for
+        /// legacy clients that want to enumerate all planes.
+        universal_planes: bool = true,
+    };
+
     fd: posix.fd_t,
     /// Buffer for complete DRM events read from the fd. `read(2)` can return
     /// several events at once; `event.readEvent` consumes them one by one.
@@ -95,26 +109,43 @@ pub const Device = struct {
     /// Open a DRM control node and require atomic modesetting support.
     /// Render nodes cannot be used for KMS.
     pub fn open(path: []const u8) !Device {
+        return openWithOptions(path, .{});
+    }
+
+    /// Open a DRM control node with explicit capability options. Pass
+    /// `.require_atomic = false` to open devices that only support legacy
+    /// modesetting. Render nodes cannot be used for KMS.
+    pub fn openWithOptions(path: []const u8, options: Device.OpenOptions) !Device {
         const fd = try posix.openat(linux.AT.FDCWD, path, .{
             .ACCMODE = .RDWR,
             .CLOEXEC = true,
         }, 0);
-        return fromFd(fd);
+        return fromFdWithOptions(fd, options);
     }
 
     /// Take ownership of an already-open DRM fd. This is the entry point for
     /// compositors that receive the device fd from libseat/logind.
     pub fn fromFd(fd: posix.fd_t) !Device {
+        return fromFdWithOptions(fd, .{});
+    }
+
+    /// Take ownership of an already-open DRM fd with explicit capability
+    /// options. The fd is closed if opening fails.
+    pub fn fromFdWithOptions(fd: posix.fd_t, options: Device.OpenOptions) !Device {
         var dev = Device{ .fd = fd };
         errdefer dev.close();
 
         _ = try dev.getVersion();
 
-        dev.setClientCap(.atomic, true) catch |err| switch (err) {
-            error.NotSupported, error.InvalidArgument => return error.AtomicNotSupported,
-            else => return err,
-        };
-        try dev.setClientCap(.universal_planes, true);
+        if (options.require_atomic) {
+            dev.setClientCap(.atomic, true) catch |err| switch (err) {
+                error.NotSupported, error.InvalidArgument => return error.AtomicNotSupported,
+                else => return err,
+            };
+        }
+        if (options.universal_planes) {
+            try dev.setClientCap(.universal_planes, true);
+        }
 
         return dev;
     }
@@ -578,3 +609,6 @@ pub const Device = struct {
         try self.ioctl(uapi.DRM_IOCTL_MODE_CLOSEFB, &args);
     }
 };
+
+/// Options accepted by `Device.openWithOptions` / `Device.fromFdWithOptions`.
+pub const OpenOptions = Device.OpenOptions;

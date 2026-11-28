@@ -10,6 +10,21 @@ test "prime flags use the platform open flags" {
     );
 }
 
+test "open options default to atomic and universal planes" {
+    const defaults: drm.OpenOptions = .{};
+    try std.testing.expect(defaults.require_atomic);
+    try std.testing.expect(defaults.universal_planes);
+
+    const legacy: drm.OpenOptions = .{
+        .require_atomic = false,
+        .universal_planes = false,
+    };
+    try std.testing.expect(!legacy.require_atomic);
+    try std.testing.expect(!legacy.universal_planes);
+
+    try std.testing.expect(drm.OpenOptions == drm.Device.OpenOptions);
+}
+
 test "ioctl wrappers compile and report invalid fds" {
     var dev = drm.Device{ .fd = -1 };
     try std.testing.expectError(error.IoctlFailed, dev.getVersion());

@@ -181,4 +181,12 @@ pub const Reader = struct {
     pub fn wait(self: *Reader, timeout_ms: i32) !?Event {
         return waitEvent(self.device, timeout_ms);
     }
+
+    /// Return one already-queued event without blocking. Returns `null` when
+    /// neither the buffered queue nor the fd has an event ready. This is the
+    /// explicit `wait(0)` shortcut for compositor main loops that poll
+    /// themselves.
+    pub fn drain(self: *Reader) !?Event {
+        return waitEvent(self.device, 0);
+    }
 };

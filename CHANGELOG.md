@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.1 - 2026-11-28
+
+Additive changes; existing `open`, `fromFd`, `AtomicRequest`, `Device` and
+`Event` usage keeps working.
+
+- Device: add `OpenOptions`, `openWithOptions` and `fromFdWithOptions` so
+  legacy-only drivers can be opened with `.require_atomic = false`. `open` and
+  `fromFd` still require atomic modesetting.
+- Atomic: reuse commit staging arrays inside `AtomicRequest`, removing
+  per-frame allocations after capacity warm-up. Add `AtomicRequest.clear()` for
+  request reuse.
+- Resources: add `CrtcListFilter.crtcs()` as a shorthand for
+  `Resources.filterCrtcs()`.
+- Dumb buffers: add the RAII `ScanoutBuffer` pairing a dumb buffer with its
+  framebuffer and destroying them in the correct order.
+- Events: add non-blocking `EventReader.drain()` for compositor main loops.
+
 ## 0.1.0 - 2026-11-28
 
 Initial standalone Zig package.

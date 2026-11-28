@@ -20,6 +20,43 @@ test "atomic request overwrites duplicate properties" {
     try std.testing.expectEqual(@as(u64, 300), req.get(.{ .crtc = crtc }, prop_b).?);
 }
 
+test "atomic request clear releases objects but stays reusable" {
+    var req = drm.AtomicRequest.init(std.testing.allocator);
+    defer req.deinit();
+
+    const connector = drm.ConnectorId.from(1);
+    const prop = drm.PropertyId.from(10);
+
+    try req.set(.{ .connector = connector }, prop, 100);
+    req.clear();
+
+    try std.testing.expectEqual(@as(usize, 0), req.objects.items.len);
+    try std.testing.expectEqual(@as(?u64, null), req.get(.{ .connector = connector }, prop));
+
+    try req.set(.{ .connector = connector }, prop, 200);
+    try std.testing.expectEqual(@as(?u64, 200), req.get(.{ .connector = connector }, prop));
+}
+
+test "atomic commit reuses staging buffers" {
+    var req = drm.AtomicRequest.init(std.testing.allocator);
+    defer req.deinit();
+
+    try req.set(.{ .connector = drm.ConnectorId.from(1) }, drm.PropertyId.from(10), 1);
+    try req.set(.{ .crtc = drm.CrtcId.from(2) }, drm.PropertyId.from(20), 2);
+
+    var dev = drm.Device{ .fd = -1 };
+    try std.testing.expectError(error.IoctlFailed, req.commit(&dev, .{}, 0));
+
+    // A second commit with the same shape must not allocate. The invalid fd
+    // still makes the ioctl itself fail.
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{
+        .fail_index = 0,
+    });
+    req.allocator = failing.allocator();
+
+    try std.testing.expectError(error.IoctlFailed, req.commit(&dev, .{}, 0));
+}
+
 test "atomic flag bits match the UAPI" {
     try std.testing.expectEqual(@as(u32, 0x401), @as(u32, @bitCast(drm.AtomicFlags{
         .page_flip_event = true,

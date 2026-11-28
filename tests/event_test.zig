@@ -88,3 +88,29 @@ test "buffered read returns multiple events" {
         else => return error.UnexpectedEvent,
     }
 }
+
+test "event reader drain returns one event and then null" {
+    var fds: [2]std.posix.fd_t = undefined;
+    if (std.os.linux.pipe(&fds) != 0) return error.PipeFailed;
+    defer _ = std.os.linux.close(fds[0]);
+    defer _ = std.os.linux.close(fds[1]);
+
+    var raw = std.mem.zeroes(drm.uapi.struct_drm_event_vblank);
+    raw.base.type = drm.event.EVENT_FLIP_COMPLETE;
+    raw.base.length = @sizeOf(drm.uapi.struct_drm_event_vblank);
+    raw.sequence = 33;
+
+    const written = std.os.linux.write(fds[1], @ptrCast(&raw), @sizeOf(@TypeOf(raw)));
+    try std.testing.expectEqual(@as(usize, @sizeOf(@TypeOf(raw))), written);
+
+    var dev = drm.Device{ .fd = fds[0] };
+    var reader = drm.EventReader.init(&dev);
+
+    const event = (try reader.drain()) orelse return error.MissingEvent;
+    switch (event) {
+        .page_flip => |flip| try std.testing.expectEqual(@as(u32, 33), flip.sequence),
+        else => return error.UnexpectedEvent,
+    }
+
+    try std.testing.expect((try reader.drain()) == null);
+}

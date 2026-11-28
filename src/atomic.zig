@@ -46,6 +46,14 @@ pub const Request = struct {
     allocator: std.mem.Allocator,
     objects: std.ArrayList(Object) = .empty,
 
+    // Staging arrays for `commit`. They are owned by the request and reused
+    // across commits, so the page-flip hot path performs no allocations once
+    // their capacity has grown to cover the request.
+    commit_objects: std.ArrayList(u32) = .empty,
+    commit_counts: std.ArrayList(u32) = .empty,
+    commit_props: std.ArrayList(u32) = .empty,
+    commit_values: std.ArrayList(u64) = .empty,
+
     pub fn init(allocator: std.mem.Allocator) Request {
         return .{ .allocator = allocator };
     }
@@ -53,7 +61,23 @@ pub const Request = struct {
     pub fn deinit(self: *Request) void {
         for (self.objects.items) |*obj| obj.deinit(self.allocator);
         self.objects.deinit(self.allocator);
+        self.commit_objects.deinit(self.allocator);
+        self.commit_counts.deinit(self.allocator);
+        self.commit_props.deinit(self.allocator);
+        self.commit_values.deinit(self.allocator);
         self.* = undefined;
+    }
+
+    /// Remove every object and property from the request while retaining the
+    /// request's and commit staging buffers' allocated capacity. Per-object
+    /// property storage is released because objects are rebuilt by the caller.
+    pub fn clear(self: *Request) void {
+        for (self.objects.items) |*obj| obj.deinit(self.allocator);
+        self.objects.clearRetainingCapacity();
+        self.commit_objects.clearRetainingCapacity();
+        self.commit_counts.clearRetainingCapacity();
+        self.commit_props.clearRetainingCapacity();
+        self.commit_values.clearRetainingCapacity();
     }
 
     /// Set a property for an object. Setting the same property twice keeps the
@@ -138,26 +162,36 @@ pub const Request = struct {
         }
     }
 
+    /// Submit the request. The u32/u64 staging arrays are kept in the request
+    /// and reused, so repeated commits avoid per-frame allocations after the
+    /// first commit with the same (or smaller) object/property counts.
     pub fn commit(self: *Request, device: *Device, flags: Flags, user_data: u64) !void {
         const object_count = self.objects.items.len;
         if (object_count == 0) return error.EmptyRequest;
 
-        var prop_count: usize = 0;
-        for (self.objects.items) |obj| prop_count += obj.values.items.len;
+        if (std.math.cast(u32, object_count) == null) return error.TooManyObjects;
 
-        const objs = try self.allocator.alloc(u32, object_count);
-        defer self.allocator.free(objs);
-        const counts = try self.allocator.alloc(u32, object_count);
-        defer self.allocator.free(counts);
-        const props = try self.allocator.alloc(u32, prop_count);
-        defer self.allocator.free(props);
-        const values = try self.allocator.alloc(u64, prop_count);
-        defer self.allocator.free(values);
+        var prop_count: usize = 0;
+        for (self.objects.items) |obj| {
+            _ = std.math.cast(u32, obj.values.items.len) orelse
+                return error.TooManyProperties;
+            prop_count += obj.values.items.len;
+        }
+
+        self.commit_objects.clearRetainingCapacity();
+        self.commit_counts.clearRetainingCapacity();
+        self.commit_props.clearRetainingCapacity();
+        self.commit_values.clearRetainingCapacity();
+
+        const objs = try self.commit_objects.addManyAsSlice(self.allocator, object_count);
+        const counts = try self.commit_counts.addManyAsSlice(self.allocator, object_count);
+        const props = try self.commit_props.addManyAsSlice(self.allocator, prop_count);
+        const values = try self.commit_values.addManyAsSlice(self.allocator, prop_count);
 
         var index: usize = 0;
         for (self.objects.items, 0..) |obj, i| {
             objs[i] = obj.id.value();
-            counts[i] = std.math.cast(u32, obj.values.items.len) orelse return error.TooManyProperties;
+            counts[i] = @intCast(obj.values.items.len);
             for (obj.values.items) |pv| {
                 props[index] = pv.id.value();
                 values[index] = pv.value;
@@ -167,11 +201,11 @@ pub const Request = struct {
 
         var atomic: uapi.struct_drm_mode_atomic = .{
             .flags = @bitCast(flags),
-            .count_objs = std.math.cast(u32, object_count) orelse return error.TooManyObjects,
+            .count_objs = @intCast(object_count),
             .objs_ptr = @intFromPtr(objs.ptr),
             .count_props_ptr = @intFromPtr(counts.ptr),
-            .props_ptr = @intFromPtr(props.ptr),
-            .prop_values_ptr = @intFromPtr(values.ptr),
+            .props_ptr = if (prop_count == 0) 0 else @intFromPtr(props.ptr),
+            .prop_values_ptr = if (prop_count == 0) 0 else @intFromPtr(values.ptr),
             .user_data = user_data,
         };
 

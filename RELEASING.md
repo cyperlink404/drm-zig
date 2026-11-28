@@ -60,8 +60,10 @@ release is a git tag plus a package tarball/URL that consumers reference from
 ## API stability
 
 The package follows semver starting at `0.1.0`. During `0.x`, breaking API
-changes are allowed; call them out in `CHANGELOG.md`. The strongly typed object
-handles introduced in `0.1.0` were one such change.
+changes are allowed; call them out in `CHANGELOG.md`. Prefer additive changes
+for the core `Device`, `AtomicRequest` and `Event` types, and keep `CHANGELOG.md`
+explicit about anything that is not source-compatible. The strongly typed object
+handles introduced in `0.1.0` were one breaking change.
 
 ## Out of scope
 

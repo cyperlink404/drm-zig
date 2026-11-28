@@ -5,6 +5,7 @@ test {
     _ = @import("connector_test.zig");
     _ = @import("crtc_test.zig");
     _ = @import("device_test.zig");
+    _ = @import("dumb_test.zig");
     _ = @import("enumerate_test.zig");
     _ = @import("event_test.zig");
     _ = @import("format_names_test.zig");

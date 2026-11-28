@@ -103,3 +103,37 @@ pub const DumbBuffer = struct {
         }
     }
 };
+
+/// A dumb buffer together with the framebuffer that scans it out.
+///
+/// `deinit` destroys the framebuffer before releasing the underlying dumb
+/// buffer, which avoids the common ordering mistake of destroying the buffer
+/// while the framebuffer still references it.
+pub const ScanoutBuffer = struct {
+    dumb: DumbBuffer,
+    framebuffer: Framebuffer,
+
+    /// Allocate a dumb buffer and create a single-plane framebuffer for it.
+    pub fn create(
+        device: *Device,
+        width: u32,
+        height: u32,
+        bpp: u32,
+        format: u32,
+    ) !ScanoutBuffer {
+        var dumb = try DumbBuffer.create(device, width, height, bpp);
+        errdefer dumb.deinit();
+
+        const framebuffer = try dumb.createFramebuffer(format);
+        return .{
+            .dumb = dumb,
+            .framebuffer = framebuffer,
+        };
+    }
+
+    pub fn deinit(self: *ScanoutBuffer) void {
+        self.framebuffer.destroy();
+        self.dumb.deinit();
+        self.* = undefined;
+    }
+};
