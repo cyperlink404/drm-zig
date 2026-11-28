@@ -1,0 +1,67 @@
+name: KMS
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly, so vkms coverage does not silently rot.
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vkms:
+    name: Linux / Zig 0.17.1 / vkms
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: "0.17.1"
+
+      - name: Install and load vkms
+        run: |
+          set -euo pipefail
+          if ! modinfo vkms >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" ||
+              sudo apt-get install -y linux-modules-extra-azure
+          fi
+          sudo modprobe vkms enable_cursor=1
+          lsmod | grep '^vkms'
+          udevadm settle || true
+
+      - name: Find vkms card
+        id: find
+        run: |
+          set -euo pipefail
+          for driver in /sys/class/drm/card*/device/driver; do
+            [ -e "$driver" ] || continue
+            case "$(readlink -f "$driver")" in
+              */vkms)
+                card_dir="${driver%/device/driver}"
+                card="/dev/dri/$(basename "$card_dir")"
+                echo "card=$card" >> "$GITHUB_OUTPUT"
+                echo "found vkms at $card"
+                exit 0
+                ;;
+            esac
+          done
+          echo "vkms card not found" >&2
+          ls -l /dev/dri || true
+          exit 1
+
+      - name: Allow runner access to the vkms card
+        run: sudo chmod 666 "${{ steps.find.outputs.card }}"
+
+      - name: Run KMS integration test
+        run: zig build test-kms -- "${{ steps.find.outputs.card }}"
