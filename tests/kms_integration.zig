@@ -212,7 +212,7 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("cursor plane test skipped: no matching plane\n", .{});
     }
 
-    try testDmaBufImport(&dev, 64, 64);
+    try testDmaBufImport(&dev, path, 64, 64);
     std.debug.print("DMA-BUF import: ok\n", .{});
 
     std.debug.print("KMS integration test passed\n", .{});
@@ -351,7 +351,7 @@ fn testCursor(
     std.debug.print("cursor plane: ok\n", .{});
 }
 
-fn testDmaBufImport(dev: *drm.Device, width: u32, height: u32) !void {
+fn testDmaBufImport(dev: *drm.Device, path: []const u8, width: u32, height: u32) !void {
     var dumb = try drm.DumbBuffer.create(dev, width, height, 32);
     defer dumb.deinit();
 
@@ -361,17 +361,29 @@ fn testDmaBufImport(dev: *drm.Device, width: u32, height: u32) !void {
     );
     defer _ = std.os.linux.close(fd);
 
+    // Import through a second DRM file description. Reopening or dup'ing the
+    // original fd would share the per-file PRIME handle table: FD_TO_HANDLE
+    // would return `dumb.handle` itself, and importFramebuffer's temporary
+    // handle cleanup would close the source buffer.
+    var peer = try drm.Device.open(path);
+    defer peer.close();
+
     const planes = [_]drm.DmaBufPlane{.{
         .fd = fd,
         .pitch = dumb.pitch,
     }};
-    var framebuffer = try drm.importFramebuffer(dev, .{
+    var framebuffer = try drm.importFramebuffer(&peer, .{
         .width = width,
         .height = height,
         .format = drm.fourcc.XRGB8888,
         .planes = &planes,
     });
     defer framebuffer.deinit();
+
+    // The source GEM handle must still be alive after the peer's temporary
+    // import handle has been closed.
+    var source_fb = try dumb.createFramebuffer(drm.fourcc.XRGB8888);
+    try source_fb.destroy();
 }
 
 fn saveState(
