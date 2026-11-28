@@ -11,7 +11,7 @@
 //! GBM/EGL interop and session management belong in higher layers.
 
 /// Semantic version of this package. Keep in sync with `build.zig.zon`.
-pub const version = "0.1.3";
+pub const version = "0.2.0";
 
 pub const handles = @import("handles.zig");
 pub const ConnectorId = handles.ConnectorId;

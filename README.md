@@ -2,11 +2,15 @@
 
 [![CI](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml/badge.svg)](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml)
 
+> **Status: experimental 0.x.** API may change between minor releases. The KMS
+> integration test target is included, but real modeset validation is opt-in
+> and hardware coverage is limited.
+
 A small, dependency-free implementation of the Linux DRM/KMS userspace API for
 Wayland compositor backends, written in Zig. It speaks the DRM UAPI directly and
 does **not** link to libdrm.
 
-Current release: **0.1.3** (Linux, Zig 0.17.x).
+Current release: **0.2.0** (Linux, Zig 0.17.x).
 
 ## What you get
 
@@ -59,7 +63,9 @@ zig build test-kms -- /dev/dri/card1
 ```
 
 This target is not part of the default CI run; use a dedicated vkms card rather
-than a card driving your desktop.
+than a card driving your desktop. KMS integration coverage is therefore
+limited: `zig build check` compiles the test, but real modeset validation remains
+explicitly opt-in.
 
 This produces:
 
@@ -104,8 +110,8 @@ For a released tag, add it to `build.zig.zon`:
 ```zig
 .dependencies = .{
     .drm_zig = .{
-        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.3",
-        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.3
+        .url = "git+https://github.com/cyperlink404/drm-zig#v0.2.0",
+        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.2.0
     },
 },
 ```
@@ -378,7 +384,7 @@ zig build
 zig build -Doptimize=ReleaseSafe
 ```
 
-`v0.1.3` is tagged. See `RELEASING.md` for the release checklist.
+`v0.2.0` is tagged. See `RELEASING.md` for the release checklist.
 
 Releases use explicit semver tags and every user-visible change is recorded in
 `CHANGELOG.md`. Between tags, changes to the core `Device`, `AtomicRequest` and

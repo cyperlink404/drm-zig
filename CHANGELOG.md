@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.1.3 - 2026-11-28
+## 0.2.0 - 2026-11-28
+
+This release supersedes the withdrawn `v0.1.3` tag. `Connector.possibleCrtcs()`
+is source-breaking, so the changes are published as a minor release under
+`0.x` semver.
 
 - Device: map `ETIME`, `ENOSPC` and `EAGAIN` to `error.Timeout`,
   `error.NoSpace` and `error.WouldBlock`, and keep the raw errno in
@@ -17,7 +21,9 @@
 - Events: add `EventReader.nextReady()` and `EventReader.pop()`; `drain()` is
   retained as a compatibility alias. Document multi-CRTC page-flip routing.
 - Build: add the opt-in `zig build test-kms -- /dev/dri/cardX` integration
-  target for vkms and other free DRM devices.
+  target for vkms and other free DRM devices. KMS integration coverage is
+  limited; `check` compiles the target, but real modeset validation is opt-in
+  and not part of default CI.
 - Lease: `Lease.deinit()` is an alias for `close()`.
 
 ## 0.1.2 - 2026-11-28
