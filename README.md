@@ -201,8 +201,11 @@ blocks. Detach a framebuffer from active KMS state before destroying it.
 Ioctl errors are mapped to typed errors such as `Timeout` (syncobj deadlines),
 `NoSpace` (atomic bandwidth/resource rejection), `Busy`, `AccessDenied` and
 `WouldBlock`. The raw kernel errno from the most recent ioctl is kept in
-`Device.last_errno` for logging. `takeFd` and `clone` on an already-closed
-handle return `error.DeviceClosed`.
+`Device.last_errno` for logging. `takeFd`, `clone` and any ioctl wrapper on
+an already-closed handle return `error.DeviceClosed`; the ioctl wrapper checks
+this before issuing the syscall, so `last_errno` is left unchanged. `EINTR`
+from `ioctl`, event `poll` and event `read` is retried internally and is not
+returned to the caller.
 
 ### Resources and typed ids
 
@@ -330,7 +333,9 @@ When the main loop already polls the fd, use `reader.nextReady()` (or its
 compatibility alias `reader.drain()`) to take one ready event without blocking.
 After a poll, repeated `reader.pop()` calls consume events already buffered by
 an earlier read without issuing another poll or read. Both return `null` when
-nothing is available.
+nothing is available. Event reads and waits retry `EINTR` internally; an
+interrupted syscall is never returned as an error. `nextReady()`/`wait()` also
+map a non-blocking `EAGAIN` race to `null`.
 
 An atomic commit that touches multiple CRTCs produces one page-flip event per
 CRTC. All of them carry the same `user_data`, so use `flip.crtc_id` to find the

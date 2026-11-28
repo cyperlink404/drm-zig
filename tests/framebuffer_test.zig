@@ -14,10 +14,10 @@ test "framebuffer rejects an empty plane list" {
     );
 }
 
-test "single-plane framebuffer reaches the ioctl" {
+test "single-plane framebuffer reports a closed device" {
     var dev = drm.Device{ .fd = -1 };
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.Framebuffer.createSingle(
             &dev,
             1,
@@ -42,7 +42,7 @@ test "framebuffer destroy reports errors and preserves the handle" {
         .plane_count = 1,
     };
 
-    try std.testing.expectError(error.IoctlFailed, fb.destroy());
+    try std.testing.expectError(error.DeviceClosed, fb.destroy());
     try std.testing.expectEqual(@as(u32, 7), fb.id.value());
     try std.testing.expect(fb.device == &dev);
 
@@ -63,14 +63,14 @@ test "importFramebuffer rejects an empty plane list" {
     );
 }
 
-test "importFramebuffer reports PRIME failures" {
+test "importFramebuffer reports a closed device" {
     var dev = drm.Device{ .fd = -1 };
     const planes = [_]drm.DmaBufPlane{.{
         .fd = -1,
         .pitch = 4,
     }};
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.importFramebuffer(&dev, .{
             .width = 1,
             .height = 1,

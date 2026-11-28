@@ -9,10 +9,10 @@ test "vblank rejects invalid crtc indexes" {
     );
 }
 
-test "vblank reaches the ioctl on an invalid fd" {
+test "vblank reports a closed device" {
     var dev = drm.Device{ .fd = -1 };
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.vblank.wait(&dev, 0, .{ .absolute = 1 }, .{ .event = true }, 0x1234),
     );
 }

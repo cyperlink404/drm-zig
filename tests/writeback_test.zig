@@ -63,7 +63,7 @@ test "formats returns an empty slice when the property is absent" {
 
 test "enable reports invalid devices" {
     var dev = writeback.Device{ .fd = -1 };
-    try std.testing.expectError(error.IoctlFailed, writeback.enable(&dev));
+    try std.testing.expectError(error.DeviceClosed, writeback.enable(&dev));
 }
 
 test "setJob requires the writeback properties" {

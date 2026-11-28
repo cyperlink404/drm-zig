@@ -32,11 +32,16 @@ test "parse event from an unaligned buffer" {
     raw.sequence = 77;
     raw.crtc_id = 9;
 
-    var storage: [@sizeOf(drm.uapi.struct_drm_event_vblank) + 1]u8 = undefined;
-    @memcpy(storage[1..], std.mem.asBytes(&raw));
+    // Force a known misalignment: the array base is 8-aligned, so byte 1 can
+    // never satisfy an 8-byte struct alignment.
+    var storage: [@sizeOf(drm.uapi.struct_drm_event_vblank) + 8]u8 align(8) = undefined;
+    const bytes = storage[1..][0..@sizeOf(drm.uapi.struct_drm_event_vblank)];
+    @memcpy(bytes, std.mem.asBytes(&raw));
+    try std.testing.expect(
+        @intFromPtr(bytes.ptr) % @alignOf(drm.uapi.struct_drm_event_vblank) != 0,
+    );
 
-    // Deliberately pass a byte-aligned slice rather than a struct-aligned one.
-    const event = try drm.event.parseEvent(storage[1..]);
+    const event = try drm.event.parseEvent(bytes);
     switch (event) {
         .page_flip => |flip| {
             try std.testing.expectEqual(@as(u64, 0xfeed_face), flip.user_data);
@@ -55,10 +60,14 @@ test "parse crtc sequence from an unaligned buffer" {
     raw.time_ns = -1234;
     raw.sequence = 88;
 
-    var storage: [@sizeOf(drm.uapi.struct_drm_event_crtc_sequence) + 1]u8 = undefined;
-    @memcpy(storage[1..], std.mem.asBytes(&raw));
+    var storage: [@sizeOf(drm.uapi.struct_drm_event_crtc_sequence) + 8]u8 align(8) = undefined;
+    const bytes = storage[1..][0..@sizeOf(drm.uapi.struct_drm_event_crtc_sequence)];
+    @memcpy(bytes, std.mem.asBytes(&raw));
+    try std.testing.expect(
+        @intFromPtr(bytes.ptr) % @alignOf(drm.uapi.struct_drm_event_crtc_sequence) != 0,
+    );
 
-    const event = try drm.event.parseEvent(storage[1..]);
+    const event = try drm.event.parseEvent(bytes);
     switch (event) {
         .crtc_sequence => |seq| {
             try std.testing.expectEqual(@as(u64, 0xabc), seq.user_data);
@@ -127,6 +136,18 @@ test "pop discards a malformed buffered event instead of getting stuck" {
 
     var reader = drm.EventReader.init(&dev);
     try std.testing.expectError(error.InvalidEvent, reader.pop());
+    try std.testing.expect((try reader.pop()) == null);
+}
+
+test "event reader reports a closed device" {
+    var dev = drm.Device{};
+    try std.testing.expectError(error.DeviceClosed, drm.event.readEvent(&dev));
+    try std.testing.expectError(error.DeviceClosed, drm.event.waitEvent(&dev, 0));
+
+    var reader = drm.EventReader.init(&dev);
+    try std.testing.expectError(error.DeviceClosed, reader.next());
+    try std.testing.expectError(error.DeviceClosed, reader.wait(0));
+    try std.testing.expectError(error.DeviceClosed, reader.nextReady());
     try std.testing.expect((try reader.pop()) == null);
 }
 

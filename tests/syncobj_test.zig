@@ -16,29 +16,29 @@ test "syncobj flag bits match the UAPI" {
     );
 }
 
-test "syncobj wrappers reach the ioctl on invalid fds" {
+test "syncobj wrappers report a closed device" {
     var dev = drm.Device{ .fd = -1 };
 
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.create(&dev, .{}));
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.destroy(&dev, 1));
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.handleToFd(&dev, 1, .{}, 0));
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.fdToHandle(&dev, -1, .{}, 0));
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.wait(&dev, &.{1}, -1, .{}));
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.reset(&dev, &.{1}));
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.signal(&dev, &.{1}));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.create(&dev, .{}));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.destroy(&dev, 1));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.handleToFd(&dev, 1, .{}, 0));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.fdToHandle(&dev, -1, .{}, 0));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.wait(&dev, &.{1}, -1, .{}));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.reset(&dev, &.{1}));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.signal(&dev, &.{1}));
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.syncobj.timelineWait(&dev, &.{1}, &.{1}, -1, .{}),
     );
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.syncobj.timelineSignal(&dev, &.{1}, &.{1}),
     );
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.syncobj.transfer(&dev, 1, 2, 0, 0),
     );
-    try std.testing.expectError(error.IoctlFailed, drm.syncobj.eventfd(&dev, 1, 0, -1));
+    try std.testing.expectError(error.DeviceClosed, drm.syncobj.eventfd(&dev, 1, 0, -1));
 }
 
 test "syncobj validates empty and mismatched arrays" {

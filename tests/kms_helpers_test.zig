@@ -86,8 +86,8 @@ test "Connector.possibleCrtcs queries encoders" {
     };
 
     // With an encoder present, the encoder ioctl is attempted and fails on
-    // the invalid fd.
-    try std.testing.expectError(error.IoctlFailed, conn.possibleCrtcs(&dev));
+    // the closed device.
+    try std.testing.expectError(error.DeviceClosed, conn.possibleCrtcs(&dev));
 
     // With no encoders there is nothing to query, which is distinct from a
     // present encoder whose possible_crtcs mask happens to be zero.
@@ -109,10 +109,10 @@ test "Connector.possibleCrtcs queries encoders" {
     try std.testing.expectEqual(@as(usize, 0), crtcs.len);
 }
 
-test "lease.getResources propagates ioctl errors" {
+test "lease.getResources propagates closed-device errors" {
     var dev = drm.Device{ .fd = -1 };
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         drm.lease.getResources(&dev, std.testing.allocator),
     );
 }

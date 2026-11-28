@@ -45,16 +45,16 @@ test "atomic commit reuses staging buffers" {
     try req.set(.{ .crtc = drm.CrtcId.from(2) }, drm.PropertyId.from(20), 2);
 
     var dev = drm.Device{ .fd = -1 };
-    try std.testing.expectError(error.IoctlFailed, req.commit(&dev, .{}, 0));
+    try std.testing.expectError(error.DeviceClosed, req.commit(&dev, .{}, 0));
 
-    // A second commit with the same shape must not allocate. The invalid fd
-    // still makes the ioctl itself fail.
+    // A second commit with the same shape must not allocate. The closed device
+    // is rejected before the ioctl.
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{
         .fail_index = 0,
     });
     req.allocator = failing.allocator();
 
-    try std.testing.expectError(error.IoctlFailed, req.commit(&dev, .{}, 0));
+    try std.testing.expectError(error.DeviceClosed, req.commit(&dev, .{}, 0));
 }
 
 test "atomic request clear retains object storage for rebuild" {

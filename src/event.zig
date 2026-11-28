@@ -173,13 +173,18 @@ fn popBufferedEvent(device: *Device) !?Event {
 /// available unless the fd is in non-blocking mode, in which case
 /// `error.WouldBlock` is returned when the queue is empty.
 ///
+/// `EINTR` from `read(2)` is retried internally; an interrupted syscall is
+/// never surfaced as an error. A closed device returns `error.DeviceClosed`.
 /// The kernel may return several complete events from one `read(2)`. Those
 /// extra events are kept in `Device.event_buffer` and returned by subsequent
 /// calls instead of being dropped.
 pub fn readEvent(device: *Device) !Event {
+    if (device.fd < 0) return error.DeviceClosed;
+
     while (true) {
         if (try popBufferedEvent(device)) |event| return event;
 
+        // std.posix.read retries EINTR and maps EAGAIN to WouldBlock.
         const len = try posix.read(device.fd, &device.event_buffer);
         if (len == 0) return error.InvalidEvent;
         device.event_start = 0;
@@ -189,7 +194,13 @@ pub fn readEvent(device: *Device) !Event {
 
 /// Wait up to `timeout_ms` for an event and read it. Returns `null` on
 /// timeout. A negative timeout blocks indefinitely.
+///
+/// `poll(2)` and the subsequent `read(2)` retry `EINTR` internally, so an
+/// interrupted wait continues with the same timeout semantics rather than
+/// returning `error.Interrupted`. A closed device returns
+/// `error.DeviceClosed`.
 pub fn waitEvent(device: *Device, timeout_ms: i32) !?Event {
+    if (device.fd < 0) return error.DeviceClosed;
     if (device.event_start != device.event_end) return try readEvent(device);
 
     var fds = [_]posix.pollfd{.{
@@ -198,6 +209,7 @@ pub fn waitEvent(device: *Device, timeout_ms: i32) !?Event {
         .revents = 0,
     }};
 
+    // std.posix.poll retries EINTR internally.
     const ready = try posix.poll(&fds, timeout_ms);
     if (ready == 0) return null;
 
@@ -213,6 +225,11 @@ pub fn waitEvent(device: *Device, timeout_ms: i32) !?Event {
 ///
 /// The reader borrows the `Device`; keep the device alive and at the same
 /// address, and drain buffered events before closing it.
+///
+/// Methods that enter the kernel (`next`, `wait`, `nextReady`) inherit the
+/// `EINTR` policy of `readEvent`/`waitEvent`: interrupted syscalls are
+/// retried internally and are not returned to the caller. `pop` only consults
+/// the userspace buffer and never touches the fd.
 pub const Reader = struct {
     device: *Device,
 

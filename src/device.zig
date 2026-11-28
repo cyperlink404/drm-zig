@@ -247,8 +247,13 @@ pub const Device = struct {
     }
 
     /// Issue a DRM ioctl. `arg` must point to the UAPI argument struct.
-    /// The raw kernel errno from the last call is available in `last_errno`.
+    /// Returns `error.DeviceClosed` without issuing a syscall when this handle
+    /// has been closed or its fd was taken. `EINTR` is retried internally and
+    /// is never returned to the caller. The raw kernel errno from the last
+    /// call is available in `last_errno`.
     pub fn ioctl(self: *Device, request: u32, arg: anytype) Error!void {
+        if (self.fd < 0) return error.DeviceClosed;
+
         const arg_ptr: usize = @intFromPtr(arg);
         while (true) {
             const rc = linux.ioctl(self.fd, request, arg_ptr);
@@ -397,6 +402,8 @@ pub const Device = struct {
         self: *Device,
         allocator: std.mem.Allocator,
     ) !node_mod.DeviceInfo {
+        if (self.fd < 0) return error.DeviceClosed;
+
         var buffer: [64]u8 = undefined;
         const proc_path = std.fmt.bufPrint(
             &buffer,

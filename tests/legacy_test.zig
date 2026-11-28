@@ -2,23 +2,23 @@ const std = @import("std");
 const drm = @import("drm");
 const legacy = drm.legacy;
 
-test "legacy ioctls report invalid fds" {
+test "legacy ioctls report a closed device" {
     var dev = drm.Device{ .fd = -1 };
 
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.setCrtc(&dev, drm.CrtcId.from(1), drm.FramebufferId.from(1), 0, 0, &.{}, null),
     );
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.setPlane(&dev, drm.PlaneId.from(1), drm.CrtcId.from(1), drm.FramebufferId.from(1), 0, 0, 0, 1920, 1080, 0, 0, 1920 << 16, 1080 << 16),
     );
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.pageFlip(&dev, drm.CrtcId.from(1), drm.FramebufferId.from(1), .{ .event = true }, 42),
     );
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.setProperty(&dev, drm.ConnectorId.from(1), drm.PropertyId.from(1), 1),
     );
 }
@@ -32,7 +32,7 @@ test "setCrtc accepts a mode and connector list" {
     @memcpy(mode.name[0..9], "1920x1080");
 
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.setCrtc(&dev, drm.CrtcId.from(1), drm.FramebufferId.from(1), 0, 0, &.{ drm.ConnectorId.from(2), drm.ConnectorId.from(3) }, &mode),
     );
 }
@@ -59,11 +59,11 @@ test "page flip flags match the UAPI bits" {
     );
 }
 
-test "pageFlipTarget reports invalid fds for absolute and relative targets" {
+test "pageFlipTarget reports a closed device for absolute and relative targets" {
     var dev = drm.Device{ .fd = -1 };
 
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.pageFlipTarget(
             &dev,
             drm.CrtcId.from(1),
@@ -74,7 +74,7 @@ test "pageFlipTarget reports invalid fds for absolute and relative targets" {
         ),
     );
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.pageFlipTarget(
             &dev,
             drm.CrtcId.from(1),
@@ -86,11 +86,11 @@ test "pageFlipTarget reports invalid fds for absolute and relative targets" {
     );
 }
 
-test "setObjectProperty reports invalid fds" {
+test "setObjectProperty reports a closed device" {
     var dev = drm.Device{ .fd = -1 };
 
     try std.testing.expectError(
-        error.IoctlFailed,
+        error.DeviceClosed,
         legacy.setObjectProperty(&dev, .{ .crtc = drm.CrtcId.from(1) }, drm.PropertyId.from(2), 1),
     );
 }
