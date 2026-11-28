@@ -209,6 +209,34 @@ fn monotonicNanos() !u64 {
     return (sec *| 1_000_000_000) +| nsec;
 }
 
+/// Convert a user timeout into an absolute monotonic deadline. A timeout of
+/// zero or less means "no deadline" and returns `null`.
+///
+/// This is a pure helper used by `waitEvent`; overflow saturates at
+/// `maxInt(u64)`.
+pub fn deadlineFromTimeout(now_ns: u64, timeout_ms: i32) ?u64 {
+    if (timeout_ms <= 0) return null;
+
+    const timeout_ns = @as(u64, @intCast(timeout_ms)) *| 1_000_000;
+    return now_ns +| timeout_ns;
+}
+
+/// Compute the timeout to pass to `poll(2)` for an absolute deadline. Returns
+/// `null` once the deadline has been reached. Sub-millisecond remainders are
+/// rounded up so a short positive timeout still polls at least once.
+///
+/// This is a pure helper used by `waitEvent`; oversized values saturate at
+/// `maxInt(i32)`.
+pub fn pollTimeoutFromDeadline(now_ns: u64, deadline_ns: u64) ?i32 {
+    if (now_ns >= deadline_ns) return null;
+
+    const remaining_ns = deadline_ns - now_ns;
+    var remaining_ms = remaining_ns / 1_000_000;
+    if (remaining_ns % 1_000_000 != 0) remaining_ms += 1;
+
+    return std.math.cast(i32, remaining_ms) orelse std.math.maxInt(i32);
+}
+
 /// Wait up to `timeout_ms` for an event and read it. Returns `null` on
 /// timeout. A negative timeout blocks indefinitely.
 ///
@@ -231,22 +259,18 @@ pub fn waitEvent(device: *Device, timeout_ms: i32) !?Event {
     const nfds = std.math.cast(posix.nfds_t, fds.len) orelse
         return error.SystemResources;
 
-    var deadline: ?u64 = null;
-    if (timeout_ms > 0) {
-        const timeout_ns = @as(u64, @intCast(timeout_ms)) *| 1_000_000;
-        deadline = (try monotonicNanos()) +| timeout_ns;
-    }
+    const deadline = if (timeout_ms > 0)
+        deadlineFromTimeout(try monotonicNanos(), timeout_ms)
+    else
+        null;
 
     while (true) {
         var poll_timeout: i32 = -1;
         if (deadline) |absolute| {
-            const now = try monotonicNanos();
-            if (now >= absolute) return null;
-
-            const remaining_ns = absolute - now;
-            const remaining_ms = (remaining_ns + 999_999) / 1_000_000;
-            poll_timeout = std.math.cast(i32, remaining_ms) orelse
-                std.math.maxInt(i32);
+            poll_timeout = pollTimeoutFromDeadline(
+                try monotonicNanos(),
+                absolute,
+            ) orelse return null;
         } else if (timeout_ms == 0) {
             poll_timeout = 0;
         }

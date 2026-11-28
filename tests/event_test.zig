@@ -139,6 +139,52 @@ test "pop discards a malformed buffered event instead of getting stuck" {
     try std.testing.expect((try reader.pop()) == null);
 }
 
+test "deadline helpers handle timeout boundaries" {
+    const event = drm.event;
+
+    try std.testing.expect(event.deadlineFromTimeout(123, -1) == null);
+    try std.testing.expect(event.deadlineFromTimeout(123, 0) == null);
+    try std.testing.expectEqual(
+        @as(?u64, 1_000_123),
+        event.deadlineFromTimeout(123, 1),
+    );
+    try std.testing.expectEqual(
+        @as(?u64, std.math.maxInt(u64)),
+        event.deadlineFromTimeout(std.math.maxInt(u64) - 1, 1),
+    );
+    try std.testing.expectEqual(
+        @as(?u64, @as(u64, std.math.maxInt(i32)) * 1_000_000),
+        event.deadlineFromTimeout(0, std.math.maxInt(i32)),
+    );
+
+    try std.testing.expect(event.pollTimeoutFromDeadline(100, 100) == null);
+    try std.testing.expect(event.pollTimeoutFromDeadline(101, 100) == null);
+    try std.testing.expectEqual(
+        @as(?i32, 1),
+        event.pollTimeoutFromDeadline(0, 1),
+    );
+    try std.testing.expectEqual(
+        @as(?i32, 1),
+        event.pollTimeoutFromDeadline(0, 999_999),
+    );
+    try std.testing.expectEqual(
+        @as(?i32, 1),
+        event.pollTimeoutFromDeadline(0, 1_000_000),
+    );
+    try std.testing.expectEqual(
+        @as(?i32, 2),
+        event.pollTimeoutFromDeadline(0, 1_000_001),
+    );
+    try std.testing.expectEqual(
+        @as(?i32, 3),
+        event.pollTimeoutFromDeadline(0, 2_500_000),
+    );
+    try std.testing.expectEqual(
+        @as(?i32, std.math.maxInt(i32)),
+        event.pollTimeoutFromDeadline(0, std.math.maxInt(u64)),
+    );
+}
+
 test "event reader reports a closed device" {
     var dev = drm.Device{};
     try std.testing.expectError(error.DeviceClosed, drm.event.readEvent(&dev));

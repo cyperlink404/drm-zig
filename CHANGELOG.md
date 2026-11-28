@@ -22,8 +22,8 @@
 - Property: fix `enumName()` returning a slice into a by-value loop copy in
   optimized builds; names now borrow the property's enum storage.
 - Tests: add UAPI struct-layout/ioctl-number checks, forced-misaligned event
-  parsing, non-blocking event-reader coverage, closed-device handling and
-  ownership/cleanup tests.
+  parsing, non-blocking event-reader coverage, closed-device handling,
+  deadline-boundary checks and ownership/cleanup tests.
 - Tests: run the KMS DMA-BUF import through a second DRM file so
   `PRIME_FD_TO_HANDLE` cannot return and close the source GEM handle.
 - CI: add a `KMS` GitHub Actions workflow that loads vkms on a hosted Ubuntu
