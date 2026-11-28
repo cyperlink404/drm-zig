@@ -2,26 +2,33 @@
 
 [![CI](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml/badge.svg)](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml)
 
-A small, dependency-free DRM/KMS implementation for Wayland compositors,
-written in Zig and speaking the Linux DRM UAPI directly. It does **not** link
-to libdrm.
+A small, dependency-free implementation of the Linux DRM/KMS userspace API for
+Wayland compositor backends, written in Zig. It speaks the DRM UAPI directly and
+does **not** link to libdrm.
 
-The goal is to provide the pieces a compositor actually needs, with Zig-native
-types and ownership instead of a C ABI wrapper:
+Current release: **0.1.0** (Linux, Zig 0.17.x).
 
-- open DRM devices and query driver/capability information
-- enumerate connectors, encoders, CRTCs, planes and framebuffers
-- read KMS properties, enums, ranges and blobs
-- build and submit atomic modeset requests
-- allocate and map dumb buffers, create scanout framebuffers
-- receive page-flip, vblank and CRTC-sequence events
-- import/export DMA-BUFs through PRIME
+## What you get
+
+| Area | Included |
+|---|---|
+| Device | open/from fd, version, caps, master/auth, client info, sysfs/PCI ids, dev major/minor, enumeration |
+| KMS | resources, connector/encoder/CRTC/plane, modes, properties, blobs, `IN_FORMATS` |
+| Atomic | request builder, test-only commits, `IN_FENCE_FD` / `OUT_FENCE_PTR` helpers |
+| Buffers | dumb buffers, multi-plane framebuffers, modifiers, PRIME, GEM flink/open/close |
+| Sync | buffered `EventReader`, vblank, CRTC sequence, syncobj/timeline |
+| Legacy | SETCRTC/SETPLANE/PAGE_FLIP, cursor, gamma, ADDFB/GETFB/CLOSEFB |
+| Extras | leases, writeback, typed handles and property values, format/modifier names |
+| CI | Linux + Zig 0.17.1, unit tests + external package consumer |
+
+The public API is Zig-native: explicit ownership, caller-provided allocators,
+typed object ids and no C ABI.
 
 ## Scope
 
-This package is a **low-level Linux DRM/KMS library**. It covers the layer that
-libdrm and drm-rs occupy: ioctl wrappers, KMS objects, atomic requests, buffer
-import, sync objects and events.
+This package is a **low-level Linux DRM/KMS library**. It covers the layer
+occupied by libdrm and drm-rs: ioctl wrappers, KMS objects, atomic requests,
+buffer import, sync objects and events.
 
 Higher layers are intentionally out of scope:
 
@@ -29,67 +36,17 @@ Higher layers are intentionally out of scope:
 - `DrmCompositor`, plane allocation, damage tracking
 - GBM / EGL / Vulkan allocation and rendering
 - udev hotplug and libseat/logind session management
+- vendor-specific libdrm helpers (`libdrm_amdgpu`, `libdrm_intel`, ...)
+- C ABI / non-Linux platforms
 
 Those belong in a compositor backend built on top of this library.
-
-## Status
-
-This is an early foundation, not a complete compositor stack. The package is at
-`0.1.0`; expect API changes before `1.0`.
-
-| Area | Status |
-|---|---|
-| Device open/caps/version | done |
-| Device auth / bus id / client info | done |
-| Device sysfs / PCI / revision / node identity | done |
-| Session fd handoff (`Device.fromFd`) | done |
-| Node type and dev major/minor | done |
-| KMS resource enumeration | done |
-| Connector/encoder/CRTC/plane properties | done |
-| Connector getCurrent / force-probe control | done |
-| Typed property accessors | done |
-| Typed `PropertyValue` view | done |
-| Property kind / iterator / name index | done |
-| Typed object handles (`ConnectorId`, `CrtcId`, ...) | done |
-| Device trait / mock object | not planned (concrete `Device` is the Zig-style API) |
-| Generic non-atomic object property setting | done |
-| Format / modifier name lookup | done |
-| Atomic commits (test-only and real) | done |
-| Multi-plane framebuffers + modifiers | done (`Framebuffer`) |
-| `IN_FORMATS` parsing | done |
-| Dumb buffers + ADDFB2/RMFB | done |
-| Legacy ADDFB / GETFB / CLOSEFB | done |
-| Buffered page-flip / vblank event queue | done |
-| Property blobs | done |
-| PRIME fd <-> GEM handle | done |
-| GEM flink/open | done |
-| Sync objects (`syncobj`) | done |
-| Atomic `IN_FENCE_FD` / `OUT_FENCE_PTR` helpers | done |
-| Vblank wait / CRTC sequence ioctls | done |
-| Leases | done |
-| Lease resource filtering | done |
-| CRTC list filters / possible CRTCs | done |
-| Cursor / gamma | done |
-| Legacy ADDFB / GETFB / CLOSEFB | done |
-| Legacy SETCRTC / SETPLANE / PAGE_FLIP | done |
-| Page flip target sequence | done |
-| Device enumeration (`listDevices`) | done |
-| Writeback connectors | done |
-| DrmOutput / DrmCompositor | out of scope (higher layer) |
-| GBM / EGL / Vulkan buffer allocation | out of scope (use GBM/EGL) |
-| udev hotplug / libseat session management | out of scope (higher layer) |
-
-Atomic commits require the process to be the DRM master. A normal compositor
-gets this from its session manager (libseat/logind, or running as root). The
-`drm-modeset --master` flag is only for standalone experiments on an unused
-device.
 
 ## Requirements
 
 - Linux
 - Zig 0.17.x
-- Kernel DRM UAPI headers for regenerating `src/uapi.zig` (they are not needed
-  for a normal build; the generated file is checked in)
+- Kernel DRM UAPI headers only when regenerating `src/uapi.zig`; normal builds
+  use the checked-in generated files
 
 ## Build and test
 
@@ -107,33 +64,32 @@ This produces:
 - `zig-out/bin/drm-info`
 - `zig-out/bin/drm-modeset`
 
-Inspect the devices on the machine (read-only):
+Inspect devices (read-only):
 
 ```sh
 zig build run-info
 ./zig-out/bin/drm-info /dev/dri/card0
 ```
 
-Validate an atomic modeset request without touching the display:
+Validate an atomic modeset without touching the display:
 
 ```sh
 ./zig-out/bin/drm-modeset /dev/dri/card0
 ```
 
-Exercise the DMA-BUF export/import round-trip as well:
+Exercise the DMA-BUF round-trip:
 
 ```sh
 ./zig-out/bin/drm-modeset /dev/dri/card0 --prime
 ```
 
-Actually apply it (requires DRM master; this changes the display):
+Apply the mode (requires DRM master; changes the display):
 
 ```sh
 ./zig-out/bin/drm-modeset /dev/dri/card0 --commit
 ```
 
-On an unused card in a plain shell, `--master` asks the kernel for master and
-drops it on exit:
+On an unused card, `--master` asks the kernel for master and drops it on exit:
 
 ```sh
 ./zig-out/bin/drm-modeset /dev/dri/card1 --master
@@ -141,17 +97,26 @@ drops it on exit:
 
 ## Using as a dependency
 
-Add the package to `build.zig.zon`:
+For a released tag, add it to `build.zig.zon`:
+
+```zig
+.dependencies = .{
+    .drm_zig = .{
+        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.0",
+        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.0
+    },
+},
+```
+
+For local development:
 
 ```zig
 .dependencies = .{
     .drm_zig = .{ .path = "../drm-zig" },
-    // or, for a git checkout:
-    // .drm_zig = .{ .url = "git+https://example.com/drm-zig", .hash = "..." },
 },
 ```
 
-Then wire the public `drm` module into an executable or library:
+Then wire the `drm` module:
 
 ```zig
 const drm_dep = b.dependency("drm_zig", .{
@@ -172,52 +137,67 @@ const exe = b.addExecutable(.{
 });
 ```
 
-Inside the consumer:
-
-```zig
-const drm = @import("drm");
-
-var dev = try drm.Device.open("/dev/dri/card0");
-defer dev.close();
-```
-
 `examples/consumer` is a complete, buildable example of this setup.
-`tools/check-package.sh` and `zig build check` verify it from the repository:
 
-```sh
-cd examples/consumer
-zig build run
-```
+## API overview
 
-## API sketch
+### Device and enumeration
 
 ```zig
-const std = @import("std");
 const drm = @import("drm");
 
 var dev = try drm.Device.open("/dev/dri/card0");
 defer dev.close();
 
+const info = try dev.getDeviceInfo(allocator);
+defer info.deinit(allocator);
+
+const devices = try drm.listDevices(io, allocator);
+defer drm.enumerate.freeDevices(devices, allocator);
+```
+
+### Resources and typed ids
+
+```zig
 var res = try drm.resources.get(&dev, allocator);
 defer res.deinit(allocator);
 
-var conn = try drm.Connector.get(&dev, res.connectors[0], allocator);
+const connector_id: drm.ConnectorId = res.connectors[0];
+var conn = try drm.Connector.getCurrent(&dev, connector_id, allocator);
 defer conn.deinit(allocator);
 
-const mode = conn.preferredMode().?;
+const encoder = try drm.Encoder.get(&dev, conn.encoders[0]);
+const crtc = try drm.Crtc.get(&dev, encoder.crtc_id.?, allocator);
+```
+
+Object ids are typed (`ConnectorId`, `CrtcId`, `PlaneId`, `FramebufferId`,
+`PropertyId`, `BlobId`, ...). At ioctl boundaries use `.value()`; construct with
+`ConnectorId.from(raw)` etc.
+
+### Atomic commit and framebuffers
+
+```zig
+var fb = try drm.Framebuffer.create(&dev, .{
+    .width = width,
+    .height = height,
+    .format = drm.fourcc.XRGB8888,
+    .planes = &.{drm.FramebufferPlane{
+        .handle = gem_handle,
+        .pitch = pitch,
+        .offset = 0,
+    }},
+});
+defer fb.destroy();
+
+const mode_blob = try dev.createPropertyBlob(std.mem.asBytes(&mode.info));
+defer dev.destroyPropertyBlob(mode_blob) catch {};
 
 var req = drm.AtomicRequest.init(allocator);
 defer req.deinit();
 
-const crtc_id = drm.CrtcId.from(42);
-const mode_blob = drm.BlobId.from(43);
-
-var crtc = try drm.Crtc.get(&dev, crtc_id, allocator);
-defer crtc.deinit(allocator);
-
-try req.set(.{ .connector = conn.id }, conn.props.get("CRTC_ID").?.id, crtc_id.value());
-try req.set(.{ .crtc = crtc_id }, crtc.props.get("MODE_ID").?.id, mode_blob.value());
-try req.set(.{ .crtc = crtc_id }, crtc.props.get("ACTIVE").?.id, 1);
+try req.set(.{ .connector = conn.id }, conn.props.get("CRTC_ID").?.id, crtc.id.value());
+try req.set(.{ .crtc = crtc.id }, crtc.props.get("MODE_ID").?.id, mode_blob.value());
+try req.set(.{ .crtc = crtc.id }, crtc.props.get("ACTIVE").?.id, 1);
 
 try req.commit(&dev, .{
     .page_flip_event = true,
@@ -225,30 +205,61 @@ try req.commit(&dev, .{
 }, user_data);
 ```
 
-The examples show the full sequence, including finding a compatible encoder,
-CRTC and primary plane, creating a dumb buffer and waiting for the page-flip
-event.
+### Events
+
+```zig
+var reader = drm.EventReader.init(&dev);
+while (try reader.next()) |event| {
+    switch (event) {
+        .page_flip => |flip| { /* ... */ },
+        .vblank => |vblank| { /* ... */ },
+        .crtc_sequence => |seq| { /* ... */ },
+        else => {},
+    }
+}
+```
+
+### Sync objects and explicit fences
+
+```zig
+const sync = try drm.syncobj.create(&dev, .{});
+defer drm.syncobj.destroy(&dev, sync) catch {};
+
+try drm.syncobj.signal(&dev, &.{sync});
+_ = try drm.syncobj.wait(&dev, &.{sync}, -1, .{});
+
+try req.set(.{ .plane = plane.id }, fence_prop.id, drm.atomic.inFenceFd(fd));
+try req.set(.{ .crtc = crtc.id }, out_fence_prop.id, drm.atomic.outFencePtr(&out_fd));
+```
+
+### Property and format helpers
+
+```zig
+const value = drm.property_value.fromProperty(&prop);
+const kind = prop.kindName();
+const format_name = drm.format_names.formatName(drm.fourcc.XRGB8888);
+const modifier_name = drm.format_names.modifierName(modifier);
+```
 
 ## Design
 
 `libdrm` contains a lot of historical baggage: kernel UAPI mirrors, vendor
-command-submission helpers, legacy APIs and tests. This project only mirrors the
+command-submission helpers, legacy APIs and tests. This project mirrors the
 modern KMS subset and leaves allocation/rendering to GBM, EGL, Vulkan or a
 renderer of your choice.
 
-The generated `src/uapi.zig` contains the exact kernel struct layouts and ioctl
-numbers from `drm/drm.h` and `drm/drm_mode.h`. `src/fourcc.zig` is generated
-from `drm/drm_fourcc.h` by a small parser, because `translate-c` cannot expand
-many of that header's token-pasting modifier macros. The rest of the code is
-normal Zig: ownership is explicit, arrays and properties are allocated through
-the caller's allocator, and object property sets are exposed by name.
+`src/uapi.zig` contains the exact kernel struct layouts and ioctl numbers from
+`drm/drm.h` and `drm/drm_mode.h`. `src/fourcc.zig` is generated from
+`drm/drm_fourcc.h` by a small parser, because `translate-c` cannot expand many
+of that header's token-pasting modifier macros. The rest of the code is normal
+Zig: ownership is explicit and object property sets are exposed by name.
 
-Compared with `drm-rs`/Smithay's DRM backend, the split is intentional:
+Compared with drm-rs/Smithay's backend, the split is intentional:
 
 - this library: raw UAPI + KMS object wrappers + atomic request builder
-- future/optional: GBM/EGL interop, renderer integration, session management
+- higher layer: output/compositor state machines, GBM/EGL, session management
 
-## Regenerating the UAPI
+## Regenerating generated sources
 
 ```sh
 ./tools/update-uapi.sh
@@ -259,6 +270,19 @@ The first script runs `zig translate-c` over the host's `drm/drm.h` and
 `drm/drm_mode.h`. The second parses `drm/drm_fourcc.h`. Review the diff after a
 kernel header update.
 
+## CI and releases
+
+The GitHub Actions workflow runs on Linux with Zig 0.17.1:
+
+```sh
+zig fmt --check src tests examples build.zig
+zig build check --summary all
+zig build
+zig build -Doptimize=ReleaseSafe
+```
+
+`v0.1.0` is tagged. See `RELEASING.md` for the release checklist.
+
 ## Layout
 
 ```
@@ -267,25 +291,25 @@ src/
   handles.zig      typed connector/crtc/plane/fb/property ids
   uapi.zig         generated Linux DRM UAPI declarations
   fourcc.zig       generated pixel formats and modifiers
-  device.zig       device fd, caps, version, PRIME, blobs, framebuffers
-  resources.zig    GETRESOURCES + plane ids
+  format_names.zig human-readable format/modifier names
+  device.zig       device fd, caps, auth, PRIME, blobs, framebuffers
+  resources.zig    GETRESOURCES, plane ids, CRTC filters
   connector.zig    connector, modes, encoders, property set
   encoder.zig      encoders
-  crtc.zig         CRTCs
-  plane.zig        planes, formats, types
-  property.zig     property metadata, enums, blobs
+  crtc.zig         CRTCs, gamma, sequence
+  plane.zig        planes, formats, IN_FORMATS
+  property.zig     property metadata, enums, blobs, name index
   property_value.zig typed, allocation-free property values
-  format_names.zig human-readable format/modifier names
-  atomic.zig       atomic request builder
-  legacy.zig       legacy SETCRTC/SETPLANE/PAGE_FLIP helpers
+  atomic.zig       atomic request builder and fence helpers
+  legacy.zig       legacy SETCRTC/SETPLANE/PAGE_FLIP/SETPROPERTY
   framebuffer.zig  multi-plane framebuffer descriptors
   dumb.zig         dumb buffers + framebuffer creation
   event.zig        buffered page-flip/vblank/sequence events
   syncobj.zig      sync objects and timeline fences
-  lease.zig        mode-object leases
+  lease.zig        mode-object leases and typed resources
   writeback.zig    writeback connector helpers
   vblank.zig       legacy vblank waiting
-  node.zig         /dev/dri enumeration, sysfs and node types
+  node.zig         /dev/dri enumeration, sysfs and node identity
   enumerate.zig    one DeviceInfo per primary GPU
   mode.zig         mode/refresh helpers
   types.zig        KMS object types and enums
@@ -293,29 +317,7 @@ examples/
   info.zig         read-only inspection tool
   modeset.zig      minimal atomic modeset
   consumer/        standalone package-consumer smoke test
-tests/
-  root.zig         test root; imports the test files
-  fourcc_test.zig
-  mode_test.zig
-  property_test.zig
-  atomic_test.zig
-  device_test.zig
-  event_test.zig
-  framebuffer_test.zig
-  plane_test.zig
-  syncobj_test.zig
-  crtc_test.zig
-  vblank_test.zig
-  node_test.zig
-  lease_test.zig
-  legacy_test.zig
-  enumerate_test.zig
-  writeback_test.zig
-  handles_test.zig
-  connector_test.zig
-  format_names_test.zig
-  property_value_test.zig
-  kms_helpers_test.zig
+tests/             unit tests; imported by tests/root.zig
 tools/
   update-uapi.sh   regenerate uapi.zig
   gen-fourcc.py    regenerate fourcc.zig
