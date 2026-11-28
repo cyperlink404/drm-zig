@@ -126,6 +126,19 @@ test "property set count and iterator" {
     try std.testing.expect(empty_iterator.next() == null);
 }
 
+test "property set require returns a property or MissingProperty" {
+    var no_values = [_]u64{};
+    var no_enums = [_]drm.property.EnumValue{};
+    var props = [_]drm.Property{
+        makeProperty(7, "ACTIVE", .{}, &no_values, &no_enums),
+    };
+    const set = drm.PropertySet{ .props = &props };
+
+    const active = try set.require("ACTIVE");
+    try std.testing.expectEqual(@as(u32, 7), active.id.value());
+    try std.testing.expectError(error.MissingProperty, set.require("MISSING"));
+}
+
 test "property set indexByName borrows names" {
     var no_values = [_]u64{};
     var no_enums = [_]drm.property.EnumValue{};

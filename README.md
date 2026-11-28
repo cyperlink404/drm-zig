@@ -6,7 +6,7 @@ A small, dependency-free implementation of the Linux DRM/KMS userspace API for
 Wayland compositor backends, written in Zig. It speaks the DRM UAPI directly and
 does **not** link to libdrm.
 
-Current release: **0.1.2** (Linux, Zig 0.17.x).
+Current release: **0.1.3** (Linux, Zig 0.17.x).
 
 ## What you get
 
@@ -48,6 +48,18 @@ zig build
 
 Tests live under `tests/` and import the library through the public `drm`
 module; `src/` contains no test-only code.
+
+The optional KMS integration test exercises real ioctls on a free device,
+typically vkms. It takes DRM master, performs a modeset/page flip, tests the
+cursor plane and DMA-BUF import, then restores the saved state:
+
+```sh
+sudo modprobe vkms
+zig build test-kms -- /dev/dri/card1
+```
+
+This target is not part of the default CI run; use a dedicated vkms card rather
+than a card driving your desktop.
 
 This produces:
 
@@ -92,8 +104,8 @@ For a released tag, add it to `build.zig.zon`:
 ```zig
 .dependencies = .{
     .drm_zig = .{
-        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.2",
-        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.2
+        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.3",
+        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.3
     },
 },
 ```
@@ -157,6 +169,11 @@ When a compositor receives an fd from libseat/logind, use `Device.fromFd`
 (atomic required) or `Device.fromFdWithOptions` with the same options. The fd is
 closed if setup fails.
 
+Ioctl errors are mapped to typed errors such as `Timeout` (syncobj deadlines),
+`NoSpace` (atomic bandwidth/resource rejection), `Busy`, `AccessDenied` and
+`WouldBlock`. The raw kernel errno from the most recent ioctl is kept in
+`Device.last_errno` for logging.
+
 ### Resources and typed ids
 
 ```zig
@@ -175,15 +192,19 @@ Object ids are typed (`ConnectorId`, `CrtcId`, `PlaneId`, `FramebufferId`,
 `PropertyId`, `BlobId`, ...). At ioctl boundaries use `.value()`; construct with
 `ConnectorId.from(raw)` etc.
 
-A connector's `possible_crtcs` mask can be resolved directly from the filter:
+A connector's possible-CRTC mask can be resolved directly from the filter:
 
 ```zig
-const filter = drm.CrtcListFilter{ .mask = connector.possible_crtcs };
+const mask = try connector.possibleCrtcs(&dev) orelse return error.NoEncoder;
+const filter = drm.CrtcListFilter{ .mask = mask };
 const crtcs = try filter.crtcs(&res, allocator);
 defer allocator.free(crtcs);
 ```
 
-`res.filterCrtcs(filter, allocator)` is equivalent.
+`res.filterCrtcs(filter, allocator)` is equivalent. `possibleCrtcs` returns
+`null` when the connector has no encoders; a zero mask means encoders exist but
+none can drive a CRTC. `connector.possibleCrtcIds(&dev, &res, allocator)` does
+the mask-to-id resolution in one call.
 
 ### Atomic commit and framebuffers
 
@@ -206,9 +227,9 @@ defer dev.destroyPropertyBlob(mode_blob) catch {};
 var req = drm.AtomicRequest.init(allocator);
 defer req.deinit();
 
-try req.set(.{ .connector = conn.id }, conn.props.get("CRTC_ID").?.id, crtc.id.value());
-try req.set(.{ .crtc = crtc.id }, crtc.props.get("MODE_ID").?.id, mode_blob.value());
-try req.set(.{ .crtc = crtc.id }, crtc.props.get("ACTIVE").?.id, 1);
+try req.set(.{ .connector = conn.id }, (try conn.props.require("CRTC_ID")).id, crtc.id.value());
+try req.set(.{ .crtc = crtc.id }, (try crtc.props.require("MODE_ID")).id, mode_blob.value());
+try req.set(.{ .crtc = crtc.id }, (try crtc.props.require("ACTIVE")).id, 1);
 
 try req.commit(&dev, .{
     .page_flip_event = true,
@@ -240,6 +261,27 @@ scanout.dumb.fill(0x00204080);
 // Use scanout.framebuffer.id (or scanout.dumb.handle) in the atomic request.
 ```
 
+For DMA-BUF/EGL import, `importFramebuffer` performs `PRIME_FD_TO_HANDLE` for
+each plane, creates the framebuffer with `ADDFB2`, and closes the temporary GEM
+handles on both success and failure. The source fds remain owned by the caller:
+
+```zig
+const planes = [_]drm.DmaBufPlane{.{
+    .fd = dmabuf_fd,
+    .pitch = pitch,
+    .offset = 0,
+    .modifier = modifier,
+}};
+var imported = try drm.importFramebuffer(&dev, .{
+    .width = width,
+    .height = height,
+    .format = drm.fourcc.XRGB8888,
+    .planes = &planes,
+    .with_modifiers = true,
+});
+defer imported.deinit();
+```
+
 ### Events
 
 ```zig
@@ -254,8 +296,22 @@ while (try reader.next()) |event| {
 }
 ```
 
-When the main loop already polls the fd, use `reader.drain()` to take one
-ready event without blocking. It returns `null` if nothing is queued.
+When the main loop already polls the fd, use `reader.nextReady()` (or its
+compatibility alias `reader.drain()`) to take one ready event without blocking.
+After a poll, repeated `reader.pop()` calls consume events already buffered by
+an earlier read without issuing another poll or read. Both return `null` when
+nothing is available.
+
+An atomic commit that touches multiple CRTCs produces one page-flip event per
+CRTC. All of them carry the same `user_data`, so use `flip.crtc_id` to find the
+output that completed:
+
+```zig
+.page_flip => |flip| {
+    const output = outputs.get(flip.crtc_id) orelse continue;
+    output.frameCompleted(flip.user_data);
+},
+```
 
 ### Sync objects and explicit fences
 
@@ -266,9 +322,14 @@ defer drm.syncobj.destroy(&dev, sync) catch {};
 try drm.syncobj.signal(&dev, &.{sync});
 _ = try drm.syncobj.wait(&dev, &.{sync}, -1, .{});
 
-try req.set(.{ .plane = plane.id }, fence_prop.id, drm.atomic.inFenceFd(fd));
-try req.set(.{ .crtc = crtc.id }, out_fence_prop.id, drm.atomic.outFencePtr(&out_fd));
+try plane.setInFence(&req, in_fd);
+try crtc.setOutFence(&req, &out_fd);
 ```
+
+`setInFence` and `setOutFence` look up `IN_FENCE_FD` / `OUT_FENCE_PTR`
+themselves. Fd ownership stays with the caller: drm-zig neither closes the
+input fence nor takes ownership of the output fence. A finite syncobj wait that
+expires returns `error.Timeout`.
 
 ### Property and format helpers
 
@@ -292,7 +353,8 @@ of that header's token-pasting modifier macros. The rest of the code is normal
 Zig: ownership is explicit and object property sets are exposed by name.
 
 The library implements the low-level UAPI, KMS object wrappers and the atomic
-request builder.
+request builder. For generic cleanup code, `Device`, `Framebuffer` and `Lease`
+also expose `deinit()` aliases alongside `close()` / `destroy()`.
 
 ## Regenerating generated sources
 
@@ -316,7 +378,7 @@ zig build
 zig build -Doptimize=ReleaseSafe
 ```
 
-`v0.1.2` is tagged. See `RELEASING.md` for the release checklist.
+`v0.1.3` is tagged. See `RELEASING.md` for the release checklist.
 
 Releases use explicit semver tags and every user-visible change is recorded in
 `CHANGELOG.md`. Between tags, changes to the core `Device`, `AtomicRequest` and

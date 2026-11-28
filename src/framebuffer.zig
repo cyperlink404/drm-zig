@@ -1,6 +1,7 @@
 //! Multi-plane KMS framebuffers.
 
 const std = @import("std");
+const posix = std.posix;
 const uapi = @import("uapi.zig");
 const Device = @import("device.zig").Device;
 const handles = @import("handles.zig");
@@ -19,6 +20,22 @@ pub const Desc = struct {
     format: u32,
     planes: []const Plane,
     /// Set to true to submit per-plane modifiers (DRM_MODE_FB_MODIFIERS).
+    with_modifiers: bool = false,
+};
+
+/// One DMA-BUF plane to import. The fd remains owned by the caller.
+pub const DmaBufPlane = struct {
+    fd: posix.fd_t,
+    pitch: u32,
+    offset: u32 = 0,
+    modifier: u64 = 0,
+};
+
+pub const DmaBufDesc = struct {
+    width: u32,
+    height: u32,
+    format: u32,
+    planes: []const DmaBufPlane,
     with_modifiers: bool = false,
 };
 
@@ -94,4 +111,53 @@ pub const Framebuffer = struct {
         self.device.removeFramebuffer(self.id) catch {};
         self.* = undefined;
     }
+
+    /// Alias for `destroy`, for generic cleanup code.
+    pub fn deinit(self: *Framebuffer) void {
+        self.destroy();
+    }
 };
+
+/// Import DMA-BUF fds as GEM handles and create a framebuffer for them.
+///
+/// The source fds remain owned by the caller and are never closed here. The
+/// temporary GEM handles created by `PRIME_FD_TO_HANDLE` are closed on both
+/// success and failure, after `ADDFB2` has taken its references. The returned
+/// object therefore only needs to be destroyed with `Framebuffer.destroy`.
+///
+/// This is intended for buffers imported from another device or EGL. Importing
+/// a buffer that already belongs to this device may return an existing handle;
+/// do not use this helper for buffers whose original GEM handle you still need.
+pub fn importFramebuffer(device: *Device, desc: DmaBufDesc) !Framebuffer {
+    if (desc.planes.len == 0 or desc.planes.len > 4) {
+        return error.InvalidPlaneCount;
+    }
+
+    var imported_handles: [4]u32 = undefined;
+    var imported_count: usize = 0;
+    defer {
+        for (imported_handles[0..imported_count]) |handle| {
+            device.closeGemHandle(handle) catch {};
+        }
+    }
+
+    var planes: [4]Plane = undefined;
+    for (desc.planes, 0..) |plane, i| {
+        imported_handles[i] = try device.primeFdToHandle(plane.fd, 0);
+        imported_count += 1;
+        planes[i] = .{
+            .handle = imported_handles[i],
+            .pitch = plane.pitch,
+            .offset = plane.offset,
+            .modifier = plane.modifier,
+        };
+    }
+
+    return Framebuffer.create(device, .{
+        .width = desc.width,
+        .height = desc.height,
+        .format = desc.format,
+        .planes = planes[0..desc.planes.len],
+        .with_modifiers = desc.with_modifiers,
+    });
+}

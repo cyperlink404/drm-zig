@@ -242,6 +242,14 @@ pub const PropertySet = struct {
         return null;
     }
 
+    /// Return the property with `name`, or `error.MissingProperty`.
+    pub fn require(
+        self: *const PropertySet,
+        name: []const u8,
+    ) error{MissingProperty}!*const Property {
+        return self.get(name) orelse error.MissingProperty;
+    }
+
     pub fn getValue(self: *const PropertySet, name: []const u8) ?u64 {
         const prop = self.get(name) orelse return null;
         return prop.value;

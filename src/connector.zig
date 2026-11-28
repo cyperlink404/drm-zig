@@ -5,6 +5,8 @@ const uapi = @import("uapi.zig");
 const Device = @import("device.zig").Device;
 const Encoder = @import("encoder.zig").Encoder;
 const PropertySet = @import("property.zig").PropertySet;
+const Resources = @import("resources.zig").Resources;
+const CrtcListFilter = @import("resources.zig").CrtcListFilter;
 const Mode = @import("mode.zig").Mode;
 const types = @import("types.zig");
 const handles = @import("handles.zig");
@@ -146,15 +148,34 @@ pub const Connector = struct {
     /// OR together the `possible_crtcs` masks of every encoder attached to
     /// this connector, mirroring `drmModeConnectorGetPossibleCrtcs`.
     ///
-    /// Returns 0 when the connector has no encoders. Ioctl errors are
-    /// propagated to the caller.
-    pub fn possibleCrtcs(self: *const Connector, device: *Device) !u32 {
+    /// Returns `null` when the connector has no encoders. A non-null mask of
+    /// zero means encoders exist but none of them can drive a CRTC. Ioctl
+    /// errors are propagated to the caller.
+    pub fn possibleCrtcs(self: *const Connector, device: *Device) !?u32 {
+        if (self.encoders.len == 0) return null;
+
         var mask: u32 = 0;
         for (self.encoders) |encoder_id| {
             const encoder = try Encoder.get(device, encoder_id);
             mask |= encoder.possible_crtcs;
         }
         return mask;
+    }
+
+    /// Resolve the connector's possible-CRTC mask against a resource list.
+    ///
+    /// Returns an empty slice when the connector has no encoders or when the
+    /// encoders' mask is zero. The returned slice is owned by the caller.
+    pub fn possibleCrtcIds(
+        self: *const Connector,
+        device: *Device,
+        resources: *const Resources,
+        allocator: std.mem.Allocator,
+    ) ![]handles.CrtcId {
+        const mask = try self.possibleCrtcs(device) orelse
+            return allocator.alloc(handles.CrtcId, 0);
+
+        return (CrtcListFilter{ .mask = mask }).crtcs(resources, allocator);
     }
 
     pub fn typeName(self: Connector) []const u8 {

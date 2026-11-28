@@ -203,6 +203,9 @@ pub const Request = struct {
     /// Submit the request. The u32/u64 staging arrays are kept in the request
     /// and reused, so repeated commits avoid per-frame allocations after the
     /// first commit with the same (or smaller) object/property counts.
+    ///
+    /// Returns `error.NoSpace` when the kernel rejects the configuration for
+    /// lack of bandwidth or plane resources.
     pub fn commit(self: *Request, device: *Device, flags: Flags, user_data: u64) !void {
         const object_count = self.objects.items.len;
         if (object_count == 0) return error.EmptyRequest;

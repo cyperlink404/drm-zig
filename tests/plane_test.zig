@@ -74,3 +74,57 @@ test "reject truncated IN_FORMATS blob" {
         drm.plane.parseInFormats(&blob, std.testing.allocator),
     );
 }
+
+fn makeProperty(id: u32, name: []const u8) drm.Property {
+    std.debug.assert(name.len <= 32);
+    var name_buf: [32]u8 = @splat(0);
+    @memcpy(name_buf[0..name.len], name);
+    return .{
+        .id = drm.PropertyId.from(id),
+        .flags = .{},
+        .value = 0,
+        .name_buf = name_buf,
+        .name_len = @intCast(name.len),
+        .values = &.{},
+        .enums = &.{},
+    };
+}
+
+test "Plane.setInFence sets IN_FENCE_FD" {
+    var atom = drm.AtomicRequest.init(std.testing.allocator);
+    defer atom.deinit();
+
+    var props = [_]drm.Property{makeProperty(42, "IN_FENCE_FD")};
+    var formats = [_]u32{};
+    const plane = drm.Plane{
+        .id = drm.PlaneId.from(5),
+        .crtc_id = null,
+        .fb_id = null,
+        .possible_crtcs = 0,
+        .formats = &formats,
+        .props = .{ .props = &props },
+    };
+
+    try plane.setInFence(&atom, 7);
+    try std.testing.expectEqual(
+        drm.atomic.inFenceFd(7),
+        atom.get(.{ .plane = plane.id }, drm.PropertyId.from(42)).?,
+    );
+}
+
+test "Plane.setInFence requires the property" {
+    var atom = drm.AtomicRequest.init(std.testing.allocator);
+    defer atom.deinit();
+
+    var formats = [_]u32{};
+    const plane = drm.Plane{
+        .id = drm.PlaneId.from(5),
+        .crtc_id = null,
+        .fb_id = null,
+        .possible_crtcs = 0,
+        .formats = &formats,
+        .props = drm.PropertySet.empty,
+    };
+
+    try std.testing.expectError(error.MissingProperty, plane.setInFence(&atom, 7));
+}

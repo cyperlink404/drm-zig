@@ -2,8 +2,10 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const posix = std.posix;
 const uapi = @import("uapi.zig");
 const Device = @import("device.zig").Device;
+const atomic = @import("atomic.zig");
 const PropertySet = @import("property.zig").PropertySet;
 const types = @import("types.zig");
 const handles = @import("handles.zig");
@@ -150,6 +152,17 @@ pub const Plane = struct {
             if (f == format) return true;
         }
         return false;
+    }
+
+    /// Set this plane's `IN_FENCE_FD` property on an atomic request. The fd is
+    /// borrowed and remains owned by the caller.
+    pub fn setInFence(
+        self: *const Plane,
+        request: *atomic.Request,
+        fd: posix.fd_t,
+    ) !void {
+        const prop = try self.props.require("IN_FENCE_FD");
+        try request.set(.{ .plane = self.id }, prop.id, atomic.inFenceFd(fd));
     }
 
     /// Fetch and parse the plane's `IN_FORMATS` property. Returns an empty

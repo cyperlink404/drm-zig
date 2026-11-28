@@ -17,6 +17,11 @@ pub const Lease = struct {
             self.fd = -1;
         }
     }
+
+    /// Alias for `close`, for generic cleanup code.
+    pub fn deinit(self: *Lease) void {
+        self.close();
+    }
 };
 
 /// Typed mode objects included in a lease.

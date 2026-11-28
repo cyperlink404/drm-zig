@@ -30,3 +30,33 @@ test "single-plane framebuffer reaches the ioctl" {
         ),
     );
 }
+
+test "importFramebuffer rejects an empty plane list" {
+    var dev = drm.Device{ .fd = -1 };
+    try std.testing.expectError(
+        error.InvalidPlaneCount,
+        drm.importFramebuffer(&dev, .{
+            .width = 1,
+            .height = 1,
+            .format = drm.fourcc.XRGB8888,
+            .planes = &.{},
+        }),
+    );
+}
+
+test "importFramebuffer reports PRIME failures" {
+    var dev = drm.Device{ .fd = -1 };
+    const planes = [_]drm.DmaBufPlane{.{
+        .fd = -1,
+        .pitch = 4,
+    }};
+    try std.testing.expectError(
+        error.IoctlFailed,
+        drm.importFramebuffer(&dev, .{
+            .width = 1,
+            .height = 1,
+            .format = drm.fourcc.XRGB8888,
+            .planes = &planes,
+        }),
+    );
+}

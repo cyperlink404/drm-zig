@@ -246,9 +246,9 @@ fn pickPrimaryPlane(
 }
 
 fn propId(props: *const drm.PropertySet, name: []const u8) !drm.PropertyId {
-    const prop = props.get(name) orelse {
+    const prop = props.require(name) catch |err| {
         std.debug.print("missing property: {s}\n", .{name});
-        return error.MissingProperty;
+        return err;
     };
     return prop.id;
 }

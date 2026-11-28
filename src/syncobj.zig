@@ -81,6 +81,7 @@ pub fn fdToHandle(
 
 /// Wait on binary sync objects. Returns the index of the first signaled
 /// object. `timeout_ns` is a relative timeout; use -1 to wait forever.
+/// A finite timeout that expires returns `error.Timeout`.
 pub fn wait(
     device: *Device,
     handles: []const Handle,
@@ -119,6 +120,7 @@ pub fn signal(device: *Device, handles: []const Handle) !void {
 
 /// Wait on timeline sync objects. `points` must have the same length as
 /// `handles`. Returns the index of the first signaled object.
+/// A finite timeout that expires returns `error.Timeout`.
 pub fn timelineWait(
     device: *Device,
     handles: []const Handle,

@@ -89,9 +89,24 @@ test "Connector.possibleCrtcs queries encoders" {
     // the invalid fd.
     try std.testing.expectError(error.IoctlFailed, conn.possibleCrtcs(&dev));
 
-    // With no encoders there is nothing to query and no mask can be derived.
+    // With no encoders there is nothing to query, which is distinct from a
+    // present encoder whose possible_crtcs mask happens to be zero.
     conn.encoders = &.{};
-    try std.testing.expectEqual(@as(u32, 0), try conn.possibleCrtcs(&dev));
+    try std.testing.expectEqual(@as(?u32, null), try conn.possibleCrtcs(&dev));
+
+    const resources = drm.Resources{
+        .fbs = &.{},
+        .crtcs = &.{},
+        .connectors = &.{},
+        .encoders = &.{},
+        .min_width = 0,
+        .max_width = 0,
+        .min_height = 0,
+        .max_height = 0,
+    };
+    const crtcs = try conn.possibleCrtcIds(&dev, &resources, std.testing.allocator);
+    defer std.testing.allocator.free(crtcs);
+    try std.testing.expectEqual(@as(usize, 0), crtcs.len);
 }
 
 test "lease.getResources propagates ioctl errors" {

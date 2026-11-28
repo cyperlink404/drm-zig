@@ -114,3 +114,59 @@ test "event reader drain returns one event and then null" {
 
     try std.testing.expect((try reader.drain()) == null);
 }
+
+test "event reader pop only consumes buffered events" {
+    var fds: [2]std.posix.fd_t = undefined;
+    if (std.os.linux.pipe(&fds) != 0) return error.PipeFailed;
+    defer _ = std.os.linux.close(fds[0]);
+    defer _ = std.os.linux.close(fds[1]);
+
+    var events: [2]drm.uapi.struct_drm_event_vblank = undefined;
+    events[0] = std.mem.zeroes(drm.uapi.struct_drm_event_vblank);
+    events[0].base.type = drm.event.EVENT_FLIP_COMPLETE;
+    events[0].base.length = @sizeOf(drm.uapi.struct_drm_event_vblank);
+    events[0].sequence = 44;
+
+    events[1] = std.mem.zeroes(drm.uapi.struct_drm_event_vblank);
+    events[1].base.type = drm.event.EVENT_VBLANK;
+    events[1].base.length = @sizeOf(drm.uapi.struct_drm_event_vblank);
+    events[1].sequence = 55;
+
+    const written = std.os.linux.write(
+        fds[1],
+        @ptrCast(&events),
+        @sizeOf(@TypeOf(events)),
+    );
+    try std.testing.expectEqual(@as(usize, @sizeOf(@TypeOf(events))), written);
+
+    var dev = drm.Device{ .fd = fds[0] };
+    var reader = drm.EventReader.init(&dev);
+
+    // The first read fills the buffer with both events and returns one.
+    switch (try drm.event.readEvent(&dev)) {
+        .page_flip => |flip| try std.testing.expectEqual(@as(u32, 44), flip.sequence),
+        else => return error.UnexpectedEvent,
+    }
+
+    // pop consumes the second buffered event without polling the fd.
+    switch ((try reader.pop()) orelse return error.MissingEvent) {
+        .vblank => |vblank| try std.testing.expectEqual(@as(u32, 55), vblank.sequence),
+        else => return error.UnexpectedEvent,
+    }
+    try std.testing.expect((try reader.pop()) == null);
+
+    // New fd data is only read by readEvent/nextReady, not by pop.
+    var event = std.mem.zeroes(drm.uapi.struct_drm_event_vblank);
+    event.base.type = drm.event.EVENT_FLIP_COMPLETE;
+    event.base.length = @sizeOf(drm.uapi.struct_drm_event_vblank);
+    event.sequence = 66;
+    const written_again = std.os.linux.write(fds[1], @ptrCast(&event), @sizeOf(@TypeOf(event)));
+    try std.testing.expectEqual(@as(usize, @sizeOf(@TypeOf(event))), written_again);
+
+    try std.testing.expect((try reader.pop()) == null);
+    const ready = (try reader.nextReady()) orelse return error.MissingEvent;
+    switch (ready) {
+        .page_flip => |flip| try std.testing.expectEqual(@as(u32, 66), flip.sequence),
+        else => return error.UnexpectedEvent,
+    }
+}

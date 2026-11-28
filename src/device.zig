@@ -17,6 +17,9 @@ pub const Error = error{
     NotSupported,
     OutOfMemory,
     ResourceChanged,
+    Timeout,
+    NoSpace,
+    WouldBlock,
     IoctlFailed,
 };
 
@@ -100,6 +103,9 @@ pub const Device = struct {
     };
 
     fd: posix.fd_t,
+    /// Errno from the most recent `ioctl` call, including the successful case
+    /// (`.SUCCESS`). Useful for logging when an ioctl maps to `IoctlFailed`.
+    last_errno: linux.E = .SUCCESS,
     /// Buffer for complete DRM events read from the fd. `read(2)` can return
     /// several events at once; `event.readEvent` consumes them one by one.
     event_buffer: [1024]u8 align(8) = undefined,
@@ -158,12 +164,19 @@ pub const Device = struct {
         }
     }
 
+    /// Alias for `close`, for generic cleanup code.
+    pub fn deinit(self: *Device) void {
+        self.close();
+    }
+
     /// Issue a DRM ioctl. `arg` must point to the UAPI argument struct.
+    /// The raw kernel errno from the last call is available in `last_errno`.
     pub fn ioctl(self: *Device, request: u32, arg: anytype) Error!void {
         const arg_ptr: usize = @intFromPtr(arg);
         while (true) {
             const rc = linux.ioctl(self.fd, request, arg_ptr);
-            switch (linux.errno(rc)) {
+            self.last_errno = linux.errno(rc);
+            switch (self.last_errno) {
                 .SUCCESS => return,
                 .INTR => continue,
                 .ACCES, .PERM => return error.AccessDenied,
@@ -172,6 +185,9 @@ pub const Device = struct {
                 .INVAL => return error.InvalidArgument,
                 .NOSYS, .OPNOTSUPP => return error.NotSupported,
                 .NOMEM => return error.OutOfMemory,
+                .TIME => return error.Timeout,
+                .NOSPC => return error.NoSpace,
+                .AGAIN => return error.WouldBlock,
                 else => return error.IoctlFailed,
             }
         }

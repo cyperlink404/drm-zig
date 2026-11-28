@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.3 - 2026-11-28
+
+- Device: map `ETIME`, `ENOSPC` and `EAGAIN` to `error.Timeout`,
+  `error.NoSpace` and `error.WouldBlock`, and keep the raw errno in
+  `Device.last_errno`. `Device.deinit()` is an alias for `close()`.
+- Property: add `PropertySet.require(name)` returning `error.MissingProperty`.
+- Connector: `possibleCrtcs()` now returns `?u32` so "no encoder" is distinct
+  from a zero mask. This is a source-breaking change. Add
+  `possibleCrtcIds()` for mask-to-id resolution.
+- Framebuffer: add `DmaBufPlane`, `DmaBufDesc` and `importFramebuffer()` with
+  automatic temporary GEM-handle cleanup. `Framebuffer.deinit()` is an alias
+  for `destroy()`.
+- Atomic: add `Plane.setInFence()` and `Crtc.setOutFence()` convenience
+  methods. Fd ownership remains with the caller.
+- Events: add `EventReader.nextReady()` and `EventReader.pop()`; `drain()` is
+  retained as a compatibility alias. Document multi-CRTC page-flip routing.
+- Build: add the opt-in `zig build test-kms -- /dev/dri/cardX` integration
+  target for vkms and other free DRM devices.
+- Lease: `Lease.deinit()` is an alias for `close()`.
+
 ## 0.1.2 - 2026-11-28
 
 - Atomic: `AtomicRequest.clear()` now keeps cleared objects and their property

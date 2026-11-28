@@ -101,6 +101,28 @@ fn parseCrtcSequence(bytes: []const u8) !Event {
     } };
 }
 
+/// Consume one event that is already buffered in `Device.event_buffer`.
+/// Returns `null` without touching the fd when no buffered event is available.
+fn popBufferedEvent(device: *Device) !?Event {
+    if (device.event_start == device.event_end) return null;
+
+    const available = device.event_buffer[device.event_start..device.event_end];
+    if (available.len < @sizeOf(uapi.struct_drm_event)) return error.InvalidEvent;
+
+    const header: *const uapi.struct_drm_event = @ptrCast(@alignCast(available.ptr));
+    if (header.length < @sizeOf(uapi.struct_drm_event) or header.length > available.len) {
+        return error.InvalidEvent;
+    }
+
+    const event = try parseEvent(available[0..header.length]);
+    device.event_start += header.length;
+    if (device.event_start == device.event_end) {
+        device.event_start = 0;
+        device.event_end = 0;
+    }
+    return event;
+}
+
 /// Read one event from the device's event queue. Blocks until an event is
 /// available unless the fd is in non-blocking mode, in which case
 /// `error.WouldBlock` is returned when the queue is empty.
@@ -110,28 +132,12 @@ fn parseCrtcSequence(bytes: []const u8) !Event {
 /// calls instead of being dropped.
 pub fn readEvent(device: *Device) !Event {
     while (true) {
-        if (device.event_start == device.event_end) {
-            const len = try posix.read(device.fd, &device.event_buffer);
-            if (len == 0) return error.InvalidEvent;
-            device.event_start = 0;
-            device.event_end = len;
-        }
+        if (try popBufferedEvent(device)) |event| return event;
 
-        const available = device.event_buffer[device.event_start..device.event_end];
-        if (available.len < @sizeOf(uapi.struct_drm_event)) return error.InvalidEvent;
-
-        const header: *const uapi.struct_drm_event = @ptrCast(@alignCast(available.ptr));
-        if (header.length < @sizeOf(uapi.struct_drm_event) or header.length > available.len) {
-            return error.InvalidEvent;
-        }
-
-        const event = try parseEvent(available[0..header.length]);
-        device.event_start += header.length;
-        if (device.event_start == device.event_end) {
-            device.event_start = 0;
-            device.event_end = 0;
-        }
-        return event;
+        const len = try posix.read(device.fd, &device.event_buffer);
+        if (len == 0) return error.InvalidEvent;
+        device.event_start = 0;
+        device.event_end = len;
     }
 }
 
@@ -182,11 +188,22 @@ pub const Reader = struct {
         return waitEvent(self.device, timeout_ms);
     }
 
-    /// Return one already-queued event without blocking. Returns `null` when
-    /// neither the buffered queue nor the fd has an event ready. This is the
-    /// explicit `wait(0)` shortcut for compositor main loops that poll
-    /// themselves.
-    pub fn drain(self: *Reader) !?Event {
+    /// Return one ready event without blocking. Checks the buffered queue and
+    /// then polls the fd with timeout zero. Returns `null` when nothing is
+    /// ready. This is useful after an external poll has marked the fd ready.
+    pub fn nextReady(self: *Reader) !?Event {
         return waitEvent(self.device, 0);
+    }
+
+    /// Compatibility alias for `nextReady`.
+    pub fn drain(self: *Reader) !?Event {
+        return self.nextReady();
+    }
+
+    /// Consume one event that was already read into `Device.event_buffer`.
+    /// Unlike `nextReady`, this never polls or reads the fd, so it is suitable
+    /// for draining a batch after the compositor has polled the device itself.
+    pub fn pop(self: *Reader) !?Event {
+        return popBufferedEvent(self.device);
     }
 };

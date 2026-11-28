@@ -11,7 +11,7 @@
 //! GBM/EGL interop and session management belong in higher layers.
 
 /// Semantic version of this package. Keep in sync with `build.zig.zon`.
-pub const version = "0.1.2";
+pub const version = "0.1.3";
 
 pub const handles = @import("handles.zig");
 pub const ConnectorId = handles.ConnectorId;
@@ -78,6 +78,9 @@ pub const framebuffer = @import("framebuffer.zig");
 pub const Framebuffer = framebuffer.Framebuffer;
 pub const FramebufferDesc = framebuffer.Desc;
 pub const FramebufferPlane = framebuffer.Plane;
+pub const DmaBufDesc = framebuffer.DmaBufDesc;
+pub const DmaBufPlane = framebuffer.DmaBufPlane;
+pub const importFramebuffer = framebuffer.importFramebuffer;
 
 pub const event = @import("event.zig");
 pub const Event = event.Event;

@@ -60,4 +60,26 @@ pub fn build(b: *std.Build) void {
     modeset_run.addPassthruArgs();
     const run_modeset_step = b.step("run-modeset", "Run the atomic modeset example");
     run_modeset_step.dependOn(&modeset_run.step);
+
+    const kms_test = b.addExecutable(.{
+        .name = "drm-kms-test",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/kms_integration.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "drm", .module = drm_mod }},
+        }),
+    });
+
+    const kms_test_run = b.addRunArtifact(kms_test);
+    kms_test_run.addPassthruArgs();
+    const kms_test_step = b.step(
+        "test-kms",
+        "Run the opt-in KMS integration test against a DRM device (e.g. vkms)",
+    );
+    kms_test_step.dependOn(&kms_test_run.step);
+
+    // Compile the integration test as part of `check`, but never run it
+    // without an explicitly selected DRM device.
+    check_step.dependOn(&kms_test.step);
 }

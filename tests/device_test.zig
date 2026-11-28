@@ -25,6 +25,13 @@ test "open options default to atomic and universal planes" {
     try std.testing.expect(drm.OpenOptions == drm.Device.OpenOptions);
 }
 
+test "ioctl records the raw errno" {
+    var dev = drm.Device{ .fd = -1 };
+    try std.testing.expectEqual(std.os.linux.E.SUCCESS, dev.last_errno);
+    try std.testing.expectError(error.IoctlFailed, dev.getVersion());
+    try std.testing.expectEqual(std.os.linux.E.BADF, dev.last_errno);
+}
+
 test "ioctl wrappers compile and report invalid fds" {
     var dev = drm.Device{ .fd = -1 };
     try std.testing.expectError(error.IoctlFailed, dev.getVersion());

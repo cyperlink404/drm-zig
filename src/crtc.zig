@@ -1,8 +1,10 @@
 //! KMS CRTCs.
 
 const std = @import("std");
+const posix = std.posix;
 const uapi = @import("uapi.zig");
 const Device = @import("device.zig").Device;
+const atomic = @import("atomic.zig");
 const PropertySet = @import("property.zig").PropertySet;
 const Mode = @import("mode.zig").Mode;
 const types = @import("types.zig");
@@ -46,6 +48,18 @@ pub const Crtc = struct {
     pub fn active(self: Crtc) bool {
         const value = self.props.getValue("ACTIVE") orelse return self.mode != null;
         return value != 0;
+    }
+
+    /// Set this CRTC's `OUT_FENCE_PTR` property on an atomic request. The
+    /// output fd is written by the kernel during the commit; the pointer and
+    /// the resulting fd remain owned by the caller.
+    pub fn setOutFence(
+        self: *const Crtc,
+        request: *atomic.Request,
+        out_fd: *i32,
+    ) !void {
+        const prop = try self.props.require("OUT_FENCE_PTR");
+        try request.set(.{ .crtc = self.id }, prop.id, atomic.outFencePtr(out_fd));
     }
 };
 
