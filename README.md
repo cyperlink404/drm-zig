@@ -1,5 +1,7 @@
 # drm-zig
 
+[![CI](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml/badge.svg)](https://github.com/cyperlink404/drm-zig/actions/workflows/ci.yml)
+
 A small, dependency-free DRM/KMS implementation for Wayland compositors,
 written in Zig and speaking the Linux DRM UAPI directly. It does **not** link
 to libdrm.

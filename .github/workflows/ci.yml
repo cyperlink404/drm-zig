@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Linux / Zig ${{ matrix.zig }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        zig: ["0.17.1"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ matrix.zig }}
+
+      - name: Format check
+        run: zig fmt --check src tests examples build.zig
+
+      - name: Unit tests and package consumer
+        run: zig build check --summary all
+
+      - name: Build examples
+        run: zig build
+
+      - name: ReleaseSafe build
+        run: zig build -Doptimize=ReleaseSafe
