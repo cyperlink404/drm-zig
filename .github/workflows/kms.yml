@@ -44,20 +44,24 @@ jobs:
         id: find
         run: |
           set -euo pipefail
-          for driver in /sys/class/drm/card*/device/driver; do
-            [ -e "$driver" ] || continue
-            case "$(readlink -f "$driver")" in
-              */vkms)
-                card_dir="${driver%/device/driver}"
-                card="/dev/dri/$(basename "$card_dir")"
-                echo "card=$card" >> "$GITHUB_OUTPUT"
-                echo "found vkms at $card"
-                exit 0
-                ;;
-            esac
+          for card in /sys/class/drm/card[0-9]*; do
+            [ -e "$card/device/uevent" ] || continue
+            driver="$(sed -n 's/^DRIVER=//p' "$card/device/uevent")"
+            echo "$card driver=${driver:-unknown}"
+            if [ "$driver" = "vkms" ]; then
+              device="/dev/dri/$(basename "$card")"
+              echo "card=$device" >> "$GITHUB_OUTPUT"
+              echo "found vkms at $device"
+              exit 0
+            fi
           done
           echo "vkms card not found" >&2
           ls -l /dev/dri || true
+          for card in /sys/class/drm/card[0-9]*; do
+            [ -e "$card/device/uevent" ] || continue
+            echo "--- $card/device/uevent"
+            cat "$card/device/uevent"
+          done
           exit 1
 
       - name: Allow runner access to the vkms card
