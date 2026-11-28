@@ -6,7 +6,7 @@ A small, dependency-free implementation of the Linux DRM/KMS userspace API for
 Wayland compositor backends, written in Zig. It speaks the DRM UAPI directly and
 does **not** link to libdrm.
 
-Current release: **0.1.1** (Linux, Zig 0.17.x).
+Current release: **0.1.2** (Linux, Zig 0.17.x).
 
 ## What you get
 
@@ -92,8 +92,8 @@ For a released tag, add it to `build.zig.zon`:
 ```zig
 .dependencies = .{
     .drm_zig = .{
-        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.1",
-        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.1
+        .url = "git+https://github.com/cyperlink404/drm-zig#v0.1.2",
+        .hash = "...", // run: zig fetch --save git+https://github.com/cyperlink404/drm-zig#v0.1.2
     },
 },
 ```
@@ -217,8 +217,11 @@ try req.commit(&dev, .{
 ```
 
 `Request` keeps its commit staging arrays and reuses their capacity, so repeated
-page-flip commits do not allocate after the first one. To reuse the request
-itself for a new frame, call `req.clear()` and set the properties again.
+page-flip commits do not allocate after the first one. `req.clear()` keeps
+cleared objects and their property arrays in an internal pool, so a
+clear-and-rebuild cycle with the same shape also avoids allocations after
+warm-up. To overwrite a fixed property set instead, keep the request and call
+`set` again; duplicate property ids update in place.
 
 For the common dumb-buffer case, `ScanoutBuffer` owns the buffer and its
 framebuffer and destroys them in the correct order:
@@ -313,7 +316,7 @@ zig build
 zig build -Doptimize=ReleaseSafe
 ```
 
-`v0.1.1` is tagged. See `RELEASING.md` for the release checklist.
+`v0.1.2` is tagged. See `RELEASING.md` for the release checklist.
 
 Releases use explicit semver tags and every user-visible change is recorded in
 `CHANGELOG.md`. Between tags, changes to the core `Device`, `AtomicRequest` and

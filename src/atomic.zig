@@ -36,6 +36,11 @@ pub const Object = struct {
     id: handles.ObjectId,
     values: std.ArrayList(PropValue) = .empty,
 
+    /// Drop all properties while retaining the value array's capacity.
+    pub fn clearRetainingCapacity(self: *Object) void {
+        self.values.clearRetainingCapacity();
+    }
+
     pub fn deinit(self: *Object, allocator: std.mem.Allocator) void {
         self.values.deinit(allocator);
         self.* = undefined;
@@ -45,6 +50,10 @@ pub const Object = struct {
 pub const Request = struct {
     allocator: std.mem.Allocator,
     objects: std.ArrayList(Object) = .empty,
+
+    // Objects cleared from `objects`, with their property-array capacity kept
+    // for the next frame. `set` reuses these before allocating a new object.
+    pooled_objects: std.ArrayList(Object) = .empty,
 
     // Staging arrays for `commit`. They are owned by the request and reused
     // across commits, so the page-flip hot path performs no allocations once
@@ -60,7 +69,9 @@ pub const Request = struct {
 
     pub fn deinit(self: *Request) void {
         for (self.objects.items) |*obj| obj.deinit(self.allocator);
+        for (self.pooled_objects.items) |*obj| obj.deinit(self.allocator);
         self.objects.deinit(self.allocator);
+        self.pooled_objects.deinit(self.allocator);
         self.commit_objects.deinit(self.allocator);
         self.commit_counts.deinit(self.allocator);
         self.commit_props.deinit(self.allocator);
@@ -68,12 +79,34 @@ pub const Request = struct {
         self.* = undefined;
     }
 
-    /// Remove every object and property from the request while retaining the
-    /// request's and commit staging buffers' allocated capacity. Per-object
-    /// property storage is released because objects are rebuilt by the caller.
+    /// Remove every object and property from the request while retaining
+    /// allocated capacity. Cleared objects are kept in an internal pool with
+    /// their property arrays intact, so a clear + rebuild cycle with the same
+    /// or smaller shape performs no allocations after the first cycle.
+    /// Commit staging buffers are retained as well.
     pub fn clear(self: *Request) void {
-        for (self.objects.items) |*obj| obj.deinit(self.allocator);
-        self.objects.clearRetainingCapacity();
+        const active_count = self.objects.items.len;
+        if (active_count != 0) {
+            self.pooled_objects.ensureUnusedCapacity(self.allocator, active_count) catch {
+                // Retention failed; release the active objects instead. The
+                // request remains usable and the next set will allocate again.
+                for (self.objects.items) |*obj| obj.deinit(self.allocator);
+                self.objects.clearRetainingCapacity();
+                self.clearCommitStaging();
+                return;
+            };
+
+            for (self.objects.items) |*obj| {
+                obj.clearRetainingCapacity();
+                self.pooled_objects.appendAssumeCapacity(obj.*);
+            }
+            self.objects.clearRetainingCapacity();
+        }
+
+        self.clearCommitStaging();
+    }
+
+    fn clearCommitStaging(self: *Request) void {
         self.commit_objects.clearRetainingCapacity();
         self.commit_counts.clearRetainingCapacity();
         self.commit_props.clearRetainingCapacity();
@@ -99,7 +132,12 @@ pub const Request = struct {
             return obj.values.append(self.allocator, .{ .id = prop_id, .value = value });
         }
 
-        var obj: Object = .{ .id = object_id };
+        var obj: Object = if (self.pooled_objects.pop()) |pooled| blk: {
+            var reused = pooled;
+            reused.id = object_id;
+            reused.clearRetainingCapacity();
+            break :blk reused;
+        } else .{ .id = object_id };
         errdefer obj.deinit(self.allocator);
         try obj.values.append(self.allocator, .{ .id = prop_id, .value = value });
         try self.objects.append(self.allocator, obj);

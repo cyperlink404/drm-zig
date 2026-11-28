@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 - 2026-11-28
+
+- Atomic: `AtomicRequest.clear()` now keeps cleared objects and their property
+  arrays in an internal pool, so clear-and-rebuild cycles with the same shape do
+  not allocate after warm-up. `Object.clearRetainingCapacity()` is available for
+  callers managing property sets directly.
+
 ## 0.1.1 - 2026-11-28
 
 Additive changes; existing `open`, `fromFd`, `AtomicRequest`, `Device` and
