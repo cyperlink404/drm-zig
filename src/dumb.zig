@@ -1,0 +1,105 @@
+//! Dumb buffer allocation and scanout framebuffers.
+
+const std = @import("std");
+const posix = std.posix;
+const uapi = @import("uapi.zig");
+const Device = @import("device.zig").Device;
+const Framebuffer = @import("framebuffer.zig").Framebuffer;
+const handles = @import("handles.zig");
+
+pub const DumbBuffer = struct {
+    device: *Device,
+    handle: u32,
+    width: u32,
+    height: u32,
+    bpp: u32,
+    pitch: u32,
+    size: u64,
+    pixels: []align(std.heap.page_size_min) u8,
+
+    pub fn create(device: *Device, width: u32, height: u32, bpp: u32) !DumbBuffer {
+        var dumb: uapi.struct_drm_mode_create_dumb = .{
+            .width = width,
+            .height = height,
+            .bpp = bpp,
+        };
+        try device.ioctl(uapi.DRM_IOCTL_MODE_CREATE_DUMB, &dumb);
+
+        errdefer {
+            var destroy: uapi.struct_drm_mode_destroy_dumb = .{ .handle = dumb.handle };
+            device.ioctl(uapi.DRM_IOCTL_MODE_DESTROY_DUMB, &destroy) catch {};
+        }
+
+        var map: uapi.struct_drm_mode_map_dumb = .{ .handle = dumb.handle };
+        try device.ioctl(uapi.DRM_IOCTL_MODE_MAP_DUMB, &map);
+
+        if (dumb.size == 0) return error.InvalidDumbBuffer;
+
+        const pixels = try posix.mmap(
+            null,
+            @intCast(dumb.size),
+            .{ .READ = true, .WRITE = true },
+            .{ .TYPE = .SHARED },
+            device.fd,
+            map.offset,
+        );
+        errdefer posix.munmap(pixels);
+
+        return .{
+            .device = device,
+            .handle = dumb.handle,
+            .width = width,
+            .height = height,
+            .bpp = bpp,
+            .pitch = dumb.pitch,
+            .size = dumb.size,
+            .pixels = pixels,
+        };
+    }
+
+    pub fn deinit(self: *DumbBuffer) void {
+        posix.munmap(self.pixels);
+
+        var destroy: uapi.struct_drm_mode_destroy_dumb = .{ .handle = self.handle };
+        self.device.ioctl(uapi.DRM_IOCTL_MODE_DESTROY_DUMB, &destroy) catch {};
+
+        self.* = undefined;
+    }
+
+    /// Create a scanout framebuffer for this buffer. The returned object owns
+    /// the framebuffer id; call `destroy` when it is no longer scanned out.
+    pub fn createFramebuffer(self: *const DumbBuffer, format: u32) !Framebuffer {
+        return Framebuffer.createSingle(
+            self.device,
+            self.width,
+            self.height,
+            format,
+            self.handle,
+            self.pitch,
+            0,
+            null,
+        );
+    }
+
+    /// Create a scanout framebuffer and return only its id. The caller owns
+    /// the id and must remove it with `Device.removeFramebuffer`.
+    pub fn framebuffer(self: *const DumbBuffer, format: u32) !handles.FramebufferId {
+        const fb = try self.createFramebuffer(format);
+        return fb.id;
+    }
+
+    /// Fill every pixel with `color`. The buffer is assumed to be a 32-bit
+    /// packed format such as XRGB8888/ARGB8888.
+    pub fn fill(self: *DumbBuffer, color: u32) void {
+        std.debug.assert(self.bpp == 32);
+        var y: usize = 0;
+        while (y < self.height) : (y += 1) {
+            const row = self.pixels[y * self.pitch ..][0..self.pitch];
+            var x: usize = 0;
+            while (x < self.width) : (x += 1) {
+                const pixel = row[x * 4 ..][0..4];
+                std.mem.writeInt(u32, pixel, color, .little);
+            }
+        }
+    }
+};

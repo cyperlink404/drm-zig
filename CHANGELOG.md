@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.1.0 - 2026-11-28
+
+Initial standalone Zig package.
+
+- Direct Linux DRM UAPI access without libdrm
+- Device open, fd handoff, capabilities, auth, master, client info
+- Device enumeration with sysfs, PCI ids, revision and node pairing
+- Node type and dev major/minor identity
+- KMS resource, connector, encoder, CRTC and plane enumeration
+- Connector `getCurrent` / explicit `force_probe`
+- Typed object ids and typed property values
+- Property metadata, enums, ranges, blobs, kind/name index
+- Atomic commits with multi-plane framebuffers and modifiers
+- `IN_FORMATS` parsing and format/modifier names
+- Dumb buffers, ADDFB/ADDFB2, GETFB/GETFB2, RMFB, CLOSEFB, DIRTYFB
+- PRIME fd/GEM handle exchange, GEM flink/open/close
+- Buffered page-flip/vblank/CRTC-sequence event queue
+- Legacy modeset, cursor, gamma and page-flip helpers
+- Vblank wait and CRTC sequence get/queue
+- Sync objects, timeline points and atomic fence helpers
+- DRM leases and typed lease resources
+- Writeback connector helpers
+- Public `drm` module consumable as a Zig package dependency
+- `drm-info` and `drm-modeset` examples
+
+Out of scope for the core library: `DrmOutput`/`DrmCompositor`, GBM/EGL/Vulkan,
+udev hotplug and libseat/logind session management.

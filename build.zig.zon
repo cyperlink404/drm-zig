@@ -1,0 +1,21 @@
+.{
+    // Package name used by consumers when fetching this repository.
+    .name = .drm_zig,
+    .version = "0.1.0",
+    // Unique package identity; do not change after publishing.
+    .fingerprint = 0x683c7ed9442e1b06,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+        "examples",
+        "tools",
+        "README.md",
+        "CHANGELOG.md",
+        "RELEASING.md",
+        "LICENSE",
+    },
+}
