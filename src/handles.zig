@@ -5,7 +5,7 @@
 //! connector, CRTC, plane and framebuffer ids.
 
 const std = @import("std");
-const types = @import("types.zig");
+const types = @import("./types.zig");
 
 pub const ConnectorId = enum(u32) {
     _,

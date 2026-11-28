@@ -3,12 +3,12 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const atomic = @import("atomic.zig");
-const PropertySet = @import("property.zig").PropertySet;
-const types = @import("types.zig");
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const atomic = @import("./atomic.zig");
+const PropertySet = @import("./property.zig").PropertySet;
+const types = @import("../types.zig");
+const handles = @import("../handles.zig");
 
 /// One `(format, modifier)` pair advertised by a plane's IN_FORMATS blob.
 pub const FormatModifier = struct {

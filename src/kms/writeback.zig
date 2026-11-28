@@ -6,11 +6,11 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const atomic = @import("atomic.zig");
-const handles = @import("handles.zig");
+const atomic = @import("./atomic.zig");
+const handles = @import("../handles.zig");
 
-pub const Device = @import("device.zig").Device;
-pub const Connector = @import("connector.zig").Connector;
+pub const Device = @import("../core/device.zig").Device;
+pub const Connector = @import("./connector.zig").Connector;
 pub const AtomicRequest = atomic.Request;
 
 const pixel_formats_prop = "WRITEBACK_PIXEL_FORMATS";

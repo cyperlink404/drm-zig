@@ -1,7 +1,7 @@
 //! KMS mode information helpers.
 
 const std = @import("std");
-const uapi = @import("uapi.zig");
+const uapi = @import("../uapi.zig");
 
 pub const Mode = struct {
     info: uapi.struct_drm_mode_modeinfo,

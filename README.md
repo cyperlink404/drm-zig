@@ -433,27 +433,32 @@ src/
   uapi.zig         generated Linux DRM UAPI declarations
   fourcc.zig       generated pixel formats and modifiers
   format_names.zig human-readable format/modifier names
-  device.zig       device fd, caps, auth, PRIME, blobs, framebuffers
-  resources.zig    GETRESOURCES, plane ids, CRTC filters
-  connector.zig    connector, modes, encoders, property set
-  encoder.zig      encoders
-  crtc.zig         CRTCs, gamma, sequence
-  plane.zig        planes, formats, IN_FORMATS
-  property.zig     property metadata, enums, blobs, name index
-  property_value.zig typed, allocation-free property values
-  atomic.zig       atomic request builder and fence helpers
-  legacy.zig       legacy SETCRTC/SETPLANE/PAGE_FLIP/SETPROPERTY
-  framebuffer.zig  multi-plane framebuffer descriptors
-  dumb.zig         dumb buffers + framebuffer creation
-  event.zig        buffered page-flip/vblank/sequence events
-  syncobj.zig      sync objects and timeline fences
-  lease.zig        mode-object leases and typed resources
-  writeback.zig    writeback connector helpers
-  vblank.zig       legacy vblank waiting
-  node.zig         /dev/dri enumeration, sysfs and node identity
-  enumerate.zig    one DeviceInfo per primary GPU
-  mode.zig         mode/refresh helpers
   types.zig        KMS object types and enums
+  core/
+    device.zig     device fd, caps, auth, PRIME, blobs, framebuffers
+    node.zig       /dev/dri enumeration, sysfs and node identity
+    enumerate.zig  one DeviceInfo per primary GPU
+  kms/
+    resources.zig  GETRESOURCES, plane ids, CRTC filters
+    connector.zig  connector, modes, encoders, property set
+    encoder.zig    encoders
+    crtc.zig       CRTCs, gamma, sequence
+    plane.zig      planes, formats, IN_FORMATS
+    property.zig   property metadata, enums, blobs, name index
+    property_value.zig typed, allocation-free property values
+    atomic.zig     atomic request builder and fence helpers
+    legacy.zig     legacy SETCRTC/SETPLANE/PAGE_FLIP/SETPROPERTY
+    lease.zig      mode-object leases and typed resources
+    writeback.zig  writeback connector helpers
+    vblank.zig     legacy vblank waiting
+    mode.zig       mode/refresh helpers
+  memory/
+    framebuffer.zig multi-plane framebuffer descriptors
+    dumb.zig        dumb buffers + framebuffer creation
+  sync/
+    syncobj.zig     sync objects and timeline fences
+  event/
+    reader.zig      buffered page-flip/vblank/sequence events
 examples/
   info.zig         read-only inspection tool
   modeset.zig      minimal atomic modeset

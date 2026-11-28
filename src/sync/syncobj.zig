@@ -2,8 +2,8 @@
 
 const std = @import("std");
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
 
 pub const Handle = u32;
 

@@ -2,13 +2,13 @@
 
 const std = @import("std");
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const atomic = @import("atomic.zig");
-const PropertySet = @import("property.zig").PropertySet;
-const Mode = @import("mode.zig").Mode;
-const types = @import("types.zig");
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const atomic = @import("./atomic.zig");
+const PropertySet = @import("./property.zig").PropertySet;
+const Mode = @import("./mode.zig").Mode;
+const types = @import("../types.zig");
+const handles = @import("../handles.zig");
 
 pub const Crtc = struct {
     id: handles.CrtcId,

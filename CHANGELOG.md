@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Source tree: group non-generated modules under `core/`, `kms/`, `memory/`,
+  `sync/` and `event/`. The public `drm` module and its re-exports are
+  unchanged.
 - Events: `parseEvent` and the buffered event reader now decode UAPI fields
   from bytes instead of casting the input slice to an aligned struct pointer.
   Unaligned event buffers are accepted, and malformed buffered events are

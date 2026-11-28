@@ -3,9 +3,9 @@
 const std = @import("std");
 const linux = std.os.linux;
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const node_mod = @import("node.zig");
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const node_mod = @import("./node.zig");
+const handles = @import("../handles.zig");
 
 pub const Error = error{
     AccessDenied,

@@ -4,7 +4,7 @@
 //! allocating: format names are stored in a small fixed-size buffer and
 //! modifier names point at string literals.
 
-const fourcc = @import("fourcc.zig");
+const fourcc = @import("./fourcc.zig");
 
 /// A fixed-size, non-allocating FourCC format name.
 ///

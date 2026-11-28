@@ -1,8 +1,8 @@
 //! Legacy vblank waiting (`DRM_IOCTL_WAIT_VBLANK`).
 
 const std = @import("std");
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
 
 pub const Flags = packed struct(u32) {
     /// Return a vblank event instead of blocking.

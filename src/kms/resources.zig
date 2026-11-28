@@ -1,9 +1,9 @@
 //! KMS resource enumeration (`DRM_IOCTL_MODE_GETRESOURCES`).
 
 const std = @import("std");
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const handles = @import("../handles.zig");
 
 /// A bitmask selecting CRTCs by their index in `Resources.crtcs`.
 ///

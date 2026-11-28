@@ -6,9 +6,9 @@
 //! and for bring-up on older drivers.
 
 const std = @import("std");
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const handles = @import("../handles.zig");
 
 /// Flags for `pageFlip`. Bit values match `DRM_MODE_PAGE_FLIP_*`.
 pub const PageFlipFlags = packed struct(u32) {

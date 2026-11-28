@@ -6,7 +6,7 @@
 //! metadata.
 
 const std = @import("std");
-const node = @import("node.zig");
+const node = @import("./node.zig");
 
 /// Enumerate the primary DRM nodes under `/dev/dri` and return their sysfs
 /// metadata, sorted by node name.

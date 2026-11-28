@@ -1,9 +1,9 @@
 //! KMS encoders.
 
 const std = @import("std");
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const handles = @import("../handles.zig");
 
 pub const Encoder = struct {
     id: handles.EncoderId,

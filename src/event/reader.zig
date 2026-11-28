@@ -4,9 +4,9 @@ const std = @import("std");
 const builtin = @import("builtin");
 const linux = std.os.linux;
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const handles = @import("../handles.zig");
 
 pub const PageFlip = struct {
     user_data: u64,

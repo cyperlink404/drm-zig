@@ -1,9 +1,9 @@
 //! KMS property metadata and per-object property sets.
 
 const std = @import("std");
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const handles = @import("../handles.zig");
 
 pub const Flags = packed struct(u32) {
     pending: bool = false,

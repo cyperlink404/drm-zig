@@ -8,8 +8,8 @@
 //! `Value.enumerated.name` points into the property's `enums` storage.
 
 const std = @import("std");
-const Property = @import("property.zig").Property;
-const handles = @import("handles.zig");
+const Property = @import("./property.zig").Property;
+const handles = @import("../handles.zig");
 
 pub const EnumValue = struct {
     value: u64,

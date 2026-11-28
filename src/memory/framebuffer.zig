@@ -2,9 +2,9 @@
 
 const std = @import("std");
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const handles = @import("../handles.zig");
 
 /// One plane of a framebuffer. Handles are GEM handles on `Device`.
 pub const Plane = struct {

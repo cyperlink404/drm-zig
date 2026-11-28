@@ -2,10 +2,10 @@
 
 const std = @import("std");
 const posix = std.posix;
-const uapi = @import("uapi.zig");
-const Device = @import("device.zig").Device;
-const Framebuffer = @import("framebuffer.zig").Framebuffer;
-const handles = @import("handles.zig");
+const uapi = @import("../uapi.zig");
+const Device = @import("../core/device.zig").Device;
+const Framebuffer = @import("./framebuffer.zig").Framebuffer;
+const handles = @import("../handles.zig");
 
 /// A mapped dumb GEM buffer allocated on `device`.
 ///
