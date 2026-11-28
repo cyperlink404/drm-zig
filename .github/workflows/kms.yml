@@ -48,7 +48,9 @@ jobs:
             [ -e "$card/device/uevent" ] || continue
             driver="$(sed -n 's/^DRIVER=//p' "$card/device/uevent")"
             echo "$card driver=${driver:-unknown}"
-            if [ "$driver" = "vkms" ]; then
+            # Newer kernels register vkms through the faux bus, so the DRM
+            # driver name is "faux_driver" while the module is still vkms.
+            if [ "$driver" = "vkms" ] || [ "$driver" = "faux_driver" ]; then
               device="/dev/dri/$(basename "$card")"
               echo "card=$device" >> "$GITHUB_OUTPUT"
               echo "found vkms at $device"
