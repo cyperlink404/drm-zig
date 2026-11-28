@@ -1,6 +1,7 @@
 //! DRM event parsing (page flips, vblanks, CRTC sequences).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const posix = std.posix;
 const uapi = @import("uapi.zig");
 const Device = @import("device.zig").Device;
@@ -44,13 +45,42 @@ pub const EVENT_VBLANK: u32 = 0x01;
 pub const EVENT_FLIP_COMPLETE: u32 = 0x02;
 pub const EVENT_CRTC_SEQUENCE: u32 = 0x03;
 
+/// Read one native-endian scalar from a byte buffer without requiring the
+/// buffer to satisfy the scalar's alignment.
+fn readField(comptime T: type, bytes: []const u8, offset: usize) !T {
+    const size = @sizeOf(T);
+    if (offset > bytes.len or size > bytes.len - offset) return error.InvalidEvent;
+    return std.mem.readInt(
+        T,
+        bytes[offset..][0..size],
+        builtin.cpu.arch.endian(),
+    );
+}
+
+fn readEventHeader(bytes: []const u8) !uapi.struct_drm_event {
+    if (bytes.len < @sizeOf(uapi.struct_drm_event)) return error.InvalidEvent;
+    return .{
+        .type = try readField(
+            u32,
+            bytes,
+            @offsetOf(uapi.struct_drm_event, "type"),
+        ),
+        .length = try readField(
+            u32,
+            bytes,
+            @offsetOf(uapi.struct_drm_event, "length"),
+        ),
+    };
+}
+
 /// Parse exactly one event from a buffer. The buffer may contain additional
 /// events after the first; only the first is consumed. This is useful for
 /// callers that read from their own event buffer.
+///
+/// The input does not need any particular pointer alignment: fields are read
+/// from the byte slice rather than by casting it to a UAPI struct pointer.
 pub fn parseEvent(bytes: []const u8) !Event {
-    if (bytes.len < @sizeOf(uapi.struct_drm_event)) return error.InvalidEvent;
-
-    const header: *const uapi.struct_drm_event = @ptrCast(@alignCast(bytes.ptr));
+    const header = try readEventHeader(bytes);
     if (header.length < @sizeOf(uapi.struct_drm_event) or header.length > bytes.len) {
         return error.InvalidEvent;
     }
@@ -68,36 +98,40 @@ pub fn parseEvent(bytes: []const u8) !Event {
 }
 
 fn parseVBlank(bytes: []const u8) !Event {
-    if (bytes.len < @sizeOf(uapi.struct_drm_event_vblank)) return error.InvalidEvent;
-    const ev: *const uapi.struct_drm_event_vblank = @ptrCast(@alignCast(bytes.ptr));
+    const EventStruct = uapi.struct_drm_event_vblank;
+    if (bytes.len < @sizeOf(EventStruct)) return error.InvalidEvent;
     return .{ .vblank = .{
-        .user_data = ev.user_data,
-        .tv_sec = ev.tv_sec,
-        .tv_usec = ev.tv_usec,
-        .sequence = ev.sequence,
-        .crtc_id = handles.CrtcId.from(ev.crtc_id),
+        .user_data = try readField(u64, bytes, @offsetOf(EventStruct, "user_data")),
+        .tv_sec = try readField(u32, bytes, @offsetOf(EventStruct, "tv_sec")),
+        .tv_usec = try readField(u32, bytes, @offsetOf(EventStruct, "tv_usec")),
+        .sequence = try readField(u32, bytes, @offsetOf(EventStruct, "sequence")),
+        .crtc_id = handles.CrtcId.from(
+            try readField(u32, bytes, @offsetOf(EventStruct, "crtc_id")),
+        ),
     } };
 }
 
 fn parsePageFlip(bytes: []const u8) !Event {
-    if (bytes.len < @sizeOf(uapi.struct_drm_event_vblank)) return error.InvalidEvent;
-    const ev: *const uapi.struct_drm_event_vblank = @ptrCast(@alignCast(bytes.ptr));
+    const EventStruct = uapi.struct_drm_event_vblank;
+    if (bytes.len < @sizeOf(EventStruct)) return error.InvalidEvent;
     return .{ .page_flip = .{
-        .user_data = ev.user_data,
-        .tv_sec = ev.tv_sec,
-        .tv_usec = ev.tv_usec,
-        .sequence = ev.sequence,
-        .crtc_id = handles.CrtcId.from(ev.crtc_id),
+        .user_data = try readField(u64, bytes, @offsetOf(EventStruct, "user_data")),
+        .tv_sec = try readField(u32, bytes, @offsetOf(EventStruct, "tv_sec")),
+        .tv_usec = try readField(u32, bytes, @offsetOf(EventStruct, "tv_usec")),
+        .sequence = try readField(u32, bytes, @offsetOf(EventStruct, "sequence")),
+        .crtc_id = handles.CrtcId.from(
+            try readField(u32, bytes, @offsetOf(EventStruct, "crtc_id")),
+        ),
     } };
 }
 
 fn parseCrtcSequence(bytes: []const u8) !Event {
-    if (bytes.len < @sizeOf(uapi.struct_drm_event_crtc_sequence)) return error.InvalidEvent;
-    const ev: *const uapi.struct_drm_event_crtc_sequence = @ptrCast(@alignCast(bytes.ptr));
+    const EventStruct = uapi.struct_drm_event_crtc_sequence;
+    if (bytes.len < @sizeOf(EventStruct)) return error.InvalidEvent;
     return .{ .crtc_sequence = .{
-        .user_data = ev.user_data,
-        .time_ns = ev.time_ns,
-        .sequence = ev.sequence,
+        .user_data = try readField(u64, bytes, @offsetOf(EventStruct, "user_data")),
+        .time_ns = try readField(i64, bytes, @offsetOf(EventStruct, "time_ns")),
+        .sequence = try readField(u64, bytes, @offsetOf(EventStruct, "sequence")),
     } };
 }
 
@@ -107,14 +141,26 @@ fn popBufferedEvent(device: *Device) !?Event {
     if (device.event_start == device.event_end) return null;
 
     const available = device.event_buffer[device.event_start..device.event_end];
-    if (available.len < @sizeOf(uapi.struct_drm_event)) return error.InvalidEvent;
-
-    const header: *const uapi.struct_drm_event = @ptrCast(@alignCast(available.ptr));
+    const header = readEventHeader(available) catch |err| {
+        // A malformed event cannot be skipped reliably. Drop the buffered
+        // bytes so the reader cannot get permanently stuck on them.
+        device.event_start = 0;
+        device.event_end = 0;
+        return err;
+    };
     if (header.length < @sizeOf(uapi.struct_drm_event) or header.length > available.len) {
+        device.event_start = 0;
+        device.event_end = 0;
         return error.InvalidEvent;
     }
 
-    const event = try parseEvent(available[0..header.length]);
+    const event = parseEvent(available[0..header.length]) catch |err| {
+        // A known event type with a truncated payload is malformed too; drop
+        // the buffered batch rather than returning the same error forever.
+        device.event_start = 0;
+        device.event_end = 0;
+        return err;
+    };
     device.event_start += header.length;
     if (device.event_start == device.event_end) {
         device.event_start = 0;
@@ -164,6 +210,9 @@ pub fn waitEvent(device: *Device, timeout_ms: i32) !?Event {
 
 /// A small event iterator. It is a thin wrapper around the device's buffered
 /// event queue and is convenient in a compositor event loop.
+///
+/// The reader borrows the `Device`; keep the device alive and at the same
+/// address, and drain buffered events before closing it.
 pub const Reader = struct {
     device: *Device,
 
@@ -183,16 +232,25 @@ pub const Reader = struct {
         return try readEvent(self.device);
     }
 
-    /// Wait for an event, returning `null` on timeout.
+    /// Wait for an event, returning `null` on timeout (or when a non-blocking
+    /// fd is drained between the poll and the read).
     pub fn wait(self: *Reader, timeout_ms: i32) !?Event {
-        return waitEvent(self.device, timeout_ms);
+        return waitEvent(self.device, timeout_ms) catch |err| switch (err) {
+            error.WouldBlock => null,
+            else => return err,
+        };
     }
 
     /// Return one ready event without blocking. Checks the buffered queue and
     /// then polls the fd with timeout zero. Returns `null` when nothing is
     /// ready. This is useful after an external poll has marked the fd ready.
     pub fn nextReady(self: *Reader) !?Event {
-        return waitEvent(self.device, 0);
+        return waitEvent(self.device, 0) catch |err| switch (err) {
+            // The fd can become non-blocking or be drained by another reader
+            // between poll and read; treat that as "nothing ready".
+            error.WouldBlock => null,
+            else => return err,
+        };
     }
 
     /// Compatibility alias for `nextReady`.

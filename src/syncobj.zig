@@ -49,6 +49,8 @@ pub fn destroy(device: *Device, handle: Handle) !void {
     try device.ioctl(uapi.DRM_IOCTL_SYNCOBJ_DESTROY, &args);
 }
 
+/// Export a syncobj (or timeline point) as a file descriptor. The returned fd
+/// is owned by the caller.
 pub fn handleToFd(
     device: *Device,
     handle: Handle,
@@ -64,6 +66,9 @@ pub fn handleToFd(
     return args.fd;
 }
 
+/// Import a sync file fd as a syncobj handle. The fd remains owned by the
+/// caller; the returned handle is owned by the caller and must be released
+/// with `destroy`.
 pub fn fdToHandle(
     device: *Device,
     fd: posix.fd_t,

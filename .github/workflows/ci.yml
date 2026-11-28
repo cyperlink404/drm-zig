@@ -43,3 +43,9 @@ jobs:
 
       - name: ReleaseSafe build
         run: zig build -Doptimize=ReleaseSafe
+
+      - name: ReleaseFast tests
+        run: zig build test -Doptimize=ReleaseFast --summary all
+
+      - name: Cross-compile ABI checks (aarch64)
+        run: zig build test -Dtarget=aarch64-linux-gnu --summary all

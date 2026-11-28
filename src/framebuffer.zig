@@ -39,6 +39,13 @@ pub const DmaBufDesc = struct {
     with_modifiers: bool = false,
 };
 
+/// A KMS framebuffer backed by GEM handles on `device`.
+///
+/// The framebuffer borrows `device`; the device must remain open and at the
+/// same address until the framebuffer has been destroyed. The kernel may
+/// reject removing a framebuffer that is still attached to a CRTC/plane, so
+/// detach it (disable the plane or commit a new framebuffer) before calling
+/// `destroy`.
 pub const Framebuffer = struct {
     device: *Device,
     id: handles.FramebufferId,
@@ -107,14 +114,29 @@ pub const Framebuffer = struct {
         });
     }
 
-    pub fn destroy(self: *Framebuffer) void {
+    /// Remove the framebuffer from the device and invalidate this object.
+    ///
+    /// On error the framebuffer id is still valid and `self` is left intact,
+    /// so the caller can decide whether to retry, detach it from a plane, or
+    /// perform a best-effort cleanup. Some drivers reject removal while the
+    /// framebuffer is still attached to an active plane/CRTC.
+    pub fn destroy(self: *Framebuffer) !void {
+        try self.device.removeFramebuffer(self.id);
+        self.* = undefined;
+    }
+
+    /// Remove the framebuffer, ignoring errors, then invalidate this object.
+    /// Intended for `defer`/generic cleanup paths where there is no useful
+    /// recovery action left. Use `destroy` when the result matters.
+    pub fn destroyBestEffort(self: *Framebuffer) void {
         self.device.removeFramebuffer(self.id) catch {};
         self.* = undefined;
     }
 
-    /// Alias for `destroy`, for generic cleanup code.
+    /// Best-effort alias for `destroyBestEffort`, for generic cleanup code.
+    /// Call `destroy` instead when cleanup errors need to be observed.
     pub fn deinit(self: *Framebuffer) void {
-        self.destroy();
+        self.destroyBestEffort();
     }
 };
 
@@ -123,7 +145,7 @@ pub const Framebuffer = struct {
 /// The source fds remain owned by the caller and are never closed here. The
 /// temporary GEM handles created by `PRIME_FD_TO_HANDLE` are closed on both
 /// success and failure, after `ADDFB2` has taken its references. The returned
-/// object therefore only needs to be destroyed with `Framebuffer.destroy`.
+/// object therefore only needs `Framebuffer.deinit`/`Framebuffer.destroy`.
 ///
 /// This is intended for buffers imported from another device or EGL. Importing
 /// a buffer that already belongs to this device may return an existing handle;

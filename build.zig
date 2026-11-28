@@ -17,6 +17,9 @@ pub fn build(b: *std.Build) void {
     });
     const tests = b.addTest(.{ .root_module = test_mod });
     const run_tests = b.addRunArtifact(tests);
+    // Cross-compiled tests still go through type checking/ABI checks; only the
+    // execution step is skipped when the target cannot run on the host.
+    run_tests.skip_foreign_checks = true;
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_tests.step);
 

@@ -21,6 +21,7 @@ test {
     _ = @import("property_test.zig");
     _ = @import("property_value_test.zig");
     _ = @import("syncobj_test.zig");
+    _ = @import("uapi_test.zig");
     _ = @import("vblank_test.zig");
     _ = @import("writeback_test.zig");
 }

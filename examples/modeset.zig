@@ -132,7 +132,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var fb = try dumb.createFramebuffer(drm.fourcc.XRGB8888);
-    defer fb.destroy();
+    defer fb.deinit();
 
     const mode_blob = try dev.createPropertyBlob(std.mem.asBytes(&mode.info));
     defer dev.destroyPropertyBlob(mode_blob) catch {};

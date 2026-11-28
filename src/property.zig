@@ -36,7 +36,7 @@ pub const EnumValue = struct {
     name_len: u8,
 
     pub fn name(self: *const EnumValue) []const u8 {
-        return self.name_buf[0..self.name_len];
+        return self.name_buf[0..@min(@as(usize, self.name_len), self.name_buf.len)];
     }
 };
 
@@ -50,7 +50,7 @@ pub const Property = struct {
     enums: []EnumValue,
 
     pub fn name(self: *const Property) []const u8 {
-        return self.name_buf[0..self.name_len];
+        return self.name_buf[0..@min(@as(usize, self.name_len), self.name_buf.len)];
     }
 
     /// High-level property type derived from the UAPI flags and values.
@@ -130,8 +130,14 @@ pub const Property = struct {
     }
 
     /// Look up the symbolic name for an enum/bitmask value.
+    ///
+    /// The returned slice borrows the property's enum table; it remains valid
+    /// while the `Property` is alive.
     pub fn enumName(self: *const Property, value: u64) ?[]const u8 {
-        for (self.enums) |enum_value| {
+        // Iterate by pointer: taking the address of a by-value loop capture
+        // would return a slice into a dead stack temporary in optimized
+        // builds.
+        for (self.enums) |*enum_value| {
             if (enum_value.value == value) return enum_value.name();
         }
         return null;

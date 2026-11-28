@@ -24,7 +24,7 @@ Current release: **0.2.0** (Linux, Zig 0.17.x).
 | Sync | buffered `EventReader`, vblank, CRTC sequence, syncobj/timeline |
 | Legacy | SETCRTC/SETPLANE/PAGE_FLIP, cursor, gamma, ADDFB/GETFB/CLOSEFB |
 | Extras | leases, writeback, typed handles and property values, format/modifier names |
-| CI | Linux + Zig 0.17.1, unit tests, package consumer, vkms KMS integration |
+| CI | Linux + Zig 0.17.1, unit tests in Debug/ReleaseFast, package consumer, aarch64 cross-compile, vkms KMS integration |
 
 The public API is Zig-native: explicit ownership, caller-provided allocators,
 typed object ids and no C ABI.
@@ -52,7 +52,10 @@ zig build
 ```
 
 Tests live under `tests/` and import the library through the public `drm`
-module; `src/` contains no test-only code.
+module; `src/` contains no test-only code. The unit tests include UAPI struct
+layout and ioctl-number checks; a foreign-target build such as
+`zig build test -Dtarget=aarch64-linux-gnu` type-checks those assertions for
+another ABI.
 
 The optional KMS integration test exercises real ioctls on a free device,
 typically vkms. It takes DRM master, performs a modeset/page flip, tests the
@@ -177,10 +180,29 @@ When a compositor receives an fd from libseat/logind, use `Device.fromFd`
 (atomic required) or `Device.fromFdWithOptions` with the same options. The fd is
 closed if setup fails.
 
+`Device` owns its fd. Treat it as a **move-only** handle: keep one owner,
+pass `*Device` to KMS objects, and do not copy the struct (Zig does not have
+Rust-style move checking). Use `Device.move()` to transfer the whole handle,
+`Device.takeFd()` to transfer only the fd, or `Device.clone()` when a
+duplicated fd is really required. Wrapper objects (`Connector`, `Crtc`,
+`Plane`, `DumbBuffer`, `Framebuffer`, `ScanoutBuffer`, `Lease`, ...) are tied
+to the device that produced them. Objects that retain the device pointer
+(`DumbBuffer`, `Framebuffer`, `ScanoutBuffer`) must be destroyed before
+`dev.close()`, and the device must stay at the same address for as long as
+they are alive. The owning wrapper structs are copyable too, so do not copy
+them after creation.
+
+Resource cleanup distinguishes recoverable and best-effort paths. For example,
+`Framebuffer.destroy()` returns an error if `RMFB` is rejected (often because
+the framebuffer is still attached to a plane), while
+`Framebuffer.deinit()`/`destroyBestEffort()` ignore the error for `defer`
+blocks. Detach a framebuffer from active KMS state before destroying it.
+
 Ioctl errors are mapped to typed errors such as `Timeout` (syncobj deadlines),
 `NoSpace` (atomic bandwidth/resource rejection), `Busy`, `AccessDenied` and
 `WouldBlock`. The raw kernel errno from the most recent ioctl is kept in
-`Device.last_errno` for logging.
+`Device.last_errno` for logging. `takeFd` and `clone` on an already-closed
+handle return `error.DeviceClosed`.
 
 ### Resources and typed ids
 
@@ -227,7 +249,7 @@ var fb = try drm.Framebuffer.create(&dev, .{
         .offset = 0,
     }},
 });
-defer fb.destroy();
+defer fb.deinit(); // best-effort; fb.destroy() returns errors
 
 const mode_blob = try dev.createPropertyBlob(std.mem.asBytes(&mode.info));
 defer dev.destroyPropertyBlob(mode_blob) catch {};
@@ -361,8 +383,10 @@ of that header's token-pasting modifier macros. The rest of the code is normal
 Zig: ownership is explicit and object property sets are exposed by name.
 
 The library implements the low-level UAPI, KMS object wrappers and the atomic
-request builder. For generic cleanup code, `Device`, `Framebuffer` and `Lease`
-also expose `deinit()` aliases alongside `close()` / `destroy()`.
+request builder. `Device` and `Lease` expose `deinit()` aliases for
+`close()`. `Framebuffer.deinit()` is a best-effort alias for
+`destroyBestEffort()`; call `Framebuffer.destroy()` when the cleanup result
+matters.
 
 ## Regenerating generated sources
 

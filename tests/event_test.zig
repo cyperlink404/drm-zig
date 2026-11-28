@@ -24,6 +24,69 @@ test "parse page flip event" {
     }
 }
 
+test "parse event from an unaligned buffer" {
+    var raw = std.mem.zeroes(drm.uapi.struct_drm_event_vblank);
+    raw.base.type = drm.event.EVENT_FLIP_COMPLETE;
+    raw.base.length = @sizeOf(drm.uapi.struct_drm_event_vblank);
+    raw.user_data = 0xfeed_face;
+    raw.sequence = 77;
+    raw.crtc_id = 9;
+
+    var storage: [@sizeOf(drm.uapi.struct_drm_event_vblank) + 1]u8 = undefined;
+    @memcpy(storage[1..], std.mem.asBytes(&raw));
+
+    // Deliberately pass a byte-aligned slice rather than a struct-aligned one.
+    const event = try drm.event.parseEvent(storage[1..]);
+    switch (event) {
+        .page_flip => |flip| {
+            try std.testing.expectEqual(@as(u64, 0xfeed_face), flip.user_data);
+            try std.testing.expectEqual(@as(u32, 77), flip.sequence);
+            try std.testing.expectEqual(@as(u32, 9), flip.crtc_id.value());
+        },
+        else => return error.UnexpectedEvent,
+    }
+}
+
+test "parse crtc sequence from an unaligned buffer" {
+    var raw = std.mem.zeroes(drm.uapi.struct_drm_event_crtc_sequence);
+    raw.base.type = drm.event.EVENT_CRTC_SEQUENCE;
+    raw.base.length = @sizeOf(drm.uapi.struct_drm_event_crtc_sequence);
+    raw.user_data = 0xabc;
+    raw.time_ns = -1234;
+    raw.sequence = 88;
+
+    var storage: [@sizeOf(drm.uapi.struct_drm_event_crtc_sequence) + 1]u8 = undefined;
+    @memcpy(storage[1..], std.mem.asBytes(&raw));
+
+    const event = try drm.event.parseEvent(storage[1..]);
+    switch (event) {
+        .crtc_sequence => |seq| {
+            try std.testing.expectEqual(@as(u64, 0xabc), seq.user_data);
+            try std.testing.expectEqual(@as(i64, -1234), seq.time_ns);
+            try std.testing.expectEqual(@as(u64, 88), seq.sequence);
+        },
+        else => return error.UnexpectedEvent,
+    }
+}
+
+test "reject an incomplete event header" {
+    var bytes = [_]u8{ 0, 0, 0 };
+    try std.testing.expectError(
+        error.InvalidEvent,
+        drm.event.parseEvent(&bytes),
+    );
+}
+
+test "reject an event with a length before the header" {
+    var raw = std.mem.zeroes(drm.uapi.struct_drm_event);
+    raw.type = drm.event.EVENT_VBLANK;
+    raw.length = 4;
+    try std.testing.expectError(
+        error.InvalidEvent,
+        drm.event.parseEvent(std.mem.asBytes(&raw)),
+    );
+}
+
 test "parse unknown event" {
     var raw = std.mem.zeroes(drm.uapi.struct_drm_event);
     raw.type = 0xdead_beef;
@@ -51,6 +114,20 @@ test "reject truncated event" {
         error.InvalidEvent,
         drm.event.parseEvent(std.mem.asBytes(&raw)),
     );
+}
+
+test "pop discards a malformed buffered event instead of getting stuck" {
+    var raw = std.mem.zeroes(drm.uapi.struct_drm_event);
+    raw.type = drm.event.EVENT_VBLANK;
+    raw.length = @sizeOf(drm.uapi.struct_drm_event); // too short for the payload
+
+    var dev = drm.Device{ .fd = -1 };
+    @memcpy(dev.event_buffer[0..@sizeOf(drm.uapi.struct_drm_event)], std.mem.asBytes(&raw));
+    dev.event_end = @sizeOf(drm.uapi.struct_drm_event);
+
+    var reader = drm.EventReader.init(&dev);
+    try std.testing.expectError(error.InvalidEvent, reader.pop());
+    try std.testing.expect((try reader.pop()) == null);
 }
 
 test "buffered read returns multiple events" {
@@ -113,6 +190,31 @@ test "event reader drain returns one event and then null" {
     }
 
     try std.testing.expect((try reader.drain()) == null);
+}
+
+test "non-blocking reader reports an empty queue" {
+    var fds: [2]std.posix.fd_t = undefined;
+    if (std.os.linux.pipe(&fds) != 0) return error.PipeFailed;
+    defer _ = std.os.linux.close(fds[0]);
+    defer _ = std.os.linux.close(fds[1]);
+
+    const flags = std.os.linux.fcntl(fds[0], std.os.linux.F.GETFL, 0);
+    try std.testing.expectEqual(std.os.linux.E.SUCCESS, std.os.linux.errno(flags));
+    const nonblock: usize = @as(u32, @bitCast(std.posix.O{ .NONBLOCK = true }));
+    const set_result = std.os.linux.fcntl(
+        fds[0],
+        std.os.linux.F.SETFL,
+        flags | nonblock,
+    );
+    try std.testing.expectEqual(std.os.linux.E.SUCCESS, std.os.linux.errno(set_result));
+
+    var dev = drm.Device{ .fd = fds[0] };
+    var reader = drm.EventReader.init(&dev);
+
+    try std.testing.expectError(error.WouldBlock, drm.event.readEvent(&dev));
+    try std.testing.expect((try reader.next()) == null);
+    try std.testing.expect((try reader.nextReady()) == null);
+    try std.testing.expect((try reader.wait(0)) == null);
 }
 
 test "event reader pop only consumes buffered events" {

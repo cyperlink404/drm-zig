@@ -10,6 +10,7 @@ const handles = @import("handles.zig");
 pub const Error = error{
     AccessDenied,
     DeviceNotFound,
+    DeviceClosed,
     NotDrmDevice,
     AtomicNotSupported,
     Busy,
@@ -87,6 +88,24 @@ pub const PrimeFlag = struct {
     }
 };
 
+/// An owned DRM file descriptor and its per-fd event read buffer.
+///
+/// Ownership rules:
+///
+/// * A `Device` owns its fd. Zig structs are copyable, so treat `Device` as a
+///   move-only handle by convention: keep one owner and pass `*Device` to the
+///   rest of the library. Do not copy a `Device` value.
+/// * Use `move` to transfer the whole handle (including buffered events),
+///   `takeFd` to transfer only fd ownership, or `clone` to duplicate the
+///   underlying file description when a second independent handle is really
+///   needed.
+/// * KMS wrapper objects are tied to the device that produced them. Objects
+///   that retain the device pointer (`DumbBuffer`, `Framebuffer`,
+///   `ScanoutBuffer`) must be destroyed before calling `close`; all wrapper
+///   data should be treated as invalid afterwards. Do not move the `Device`
+///   value to a different address while such objects are alive.
+/// * `close` is idempotent for a single `Device` value, but it cannot protect
+///   against two independently copied owners of the same fd.
 pub const Device = struct {
     /// Options for `openWithOptions` and `fromFdWithOptions`.
     pub const OpenOptions = struct {
@@ -102,7 +121,7 @@ pub const Device = struct {
         universal_planes: bool = true,
     };
 
-    fd: posix.fd_t,
+    fd: posix.fd_t = -1,
     /// Errno from the most recent `ioctl` call, including the successful case
     /// (`.SUCCESS`). Useful for logging when an ioctl maps to `IoctlFailed`.
     last_errno: linux.E = .SUCCESS,
@@ -155,6 +174,8 @@ pub const Device = struct {
 
         return dev;
     }
+    /// Close the fd and leave this `Device` closed. Calling `close` again on
+    /// the same value is a no-op. See the type-level ownership notes.
     pub fn close(self: *Device) void {
         if (self.fd >= 0) {
             _ = linux.close(self.fd);
@@ -167,6 +188,62 @@ pub const Device = struct {
     /// Alias for `close`, for generic cleanup code.
     pub fn deinit(self: *Device) void {
         self.close();
+    }
+
+    /// True while this handle still owns an fd. Note that a closed `Device`
+    /// value can still be copied; `isOpen` only describes this value.
+    pub fn isOpen(self: *const Device) bool {
+        return self.fd >= 0;
+    }
+
+    /// Explicitly move the whole `Device` handle, including any buffered
+    /// events, into the returned value and leave `self` closed. Use this
+    /// instead of assigning/copying a `Device`. Do not move a `Device` after
+    /// child objects have captured its address.
+    pub fn move(self: *Device) Device {
+        const moved = self.*;
+        self.fd = -1;
+        self.event_start = 0;
+        self.event_end = 0;
+        return moved;
+    }
+
+    /// Give up ownership of the fd and leave this `Device` closed. The caller
+    /// becomes responsible for closing the returned fd. Any events already
+    /// buffered in this `Device` are discarded. Returns `error.DeviceClosed`
+    /// when this handle has already been closed or its fd was taken.
+    pub fn takeFd(self: *Device) Error!posix.fd_t {
+        if (self.fd < 0) return error.DeviceClosed;
+
+        const fd = self.fd;
+        self.fd = -1;
+        self.event_start = 0;
+        self.event_end = 0;
+        return fd;
+    }
+
+    /// Duplicate the device fd into a new independent `Device` handle.
+    ///
+    /// The duplicate shares the underlying open file description with the
+    /// original, so DRM master state and the kernel event queue are shared;
+    /// two readers will compete for the same events. The clone starts with an
+    /// empty user-space event buffer, so events already read into the
+    /// original's `event_buffer` are not visible through the clone. Normally a
+    /// `Device` should have a single owner, so prefer `takeFd` for ownership
+    /// transfer.
+    pub fn clone(self: *const Device) Error!Device {
+        if (self.fd < 0) return error.DeviceClosed;
+
+        while (true) {
+            const rc = linux.fcntl(self.fd, linux.F.DUPFD_CLOEXEC, 0);
+            switch (linux.errno(rc)) {
+                .SUCCESS => return .{ .fd = @intCast(rc) },
+                .INTR => continue,
+                .BADF => return error.DeviceClosed,
+                .MFILE, .NFILE, .NOMEM => return error.OutOfMemory,
+                else => return error.IoctlFailed,
+            }
+        }
     }
 
     /// Issue a DRM ioctl. `arg` must point to the UAPI argument struct.
@@ -402,7 +479,8 @@ pub const Device = struct {
     }
 
     /// Add a framebuffer for a buffer object. For dumb buffers, `modifier`
-    /// should be `null`; otherwise `DRM_MODE_FB_MODIFIERS` is set.
+    /// should be `null`; otherwise `DRM_MODE_FB_MODIFIERS` is set. The GEM
+    /// handle remains owned by the caller.
     pub fn addFramebuffer(
         self: *Device,
         width: u32,
@@ -448,6 +526,9 @@ pub const Device = struct {
 
     /// Inspect a framebuffer, including the backing GEM handles and format
     /// modifiers. Useful when importing DMA-BUFs from another device.
+    ///
+    /// The returned GEM handles are owned by the caller and must be released
+    /// with `closeGemHandle` when they are no longer needed.
     pub fn getFramebuffer(self: *Device, fb_id: handles.FramebufferId) Error!FramebufferInfo {
         var fb: uapi.struct_drm_mode_fb_cmd2 = .{ .fb_id = fb_id.value() };
         try self.ioctl(uapi.DRM_IOCTL_MODE_GETFB2, &fb);
@@ -464,7 +545,9 @@ pub const Device = struct {
         };
     }
 
-    /// Import a DMA-BUF fd as a GEM handle on this device.
+    /// Import a DMA-BUF fd as a GEM handle on this device. The returned GEM
+    /// handle is owned by the caller and must be released with
+    /// `closeGemHandle`; the fd is not closed.
     pub fn primeFdToHandle(self: *Device, fd: posix.fd_t, flags: u32) Error!u32 {
         var prime: uapi.struct_drm_prime_handle = .{
             .fd = fd,
@@ -512,7 +595,8 @@ pub const Device = struct {
     ) Error!void {
         var dirty: uapi.struct_drm_mode_fb_dirty_cmd = .{
             .fb_id = fb_id.value(),
-            .num_clips = @intCast(clips.len),
+            .num_clips = std.math.cast(u32, clips.len) orelse
+                return error.InvalidArgument,
             .clips_ptr = if (clips.len == 0) 0 else @intFromPtr(clips.ptr),
         };
         try self.ioctl(uapi.DRM_IOCTL_MODE_DIRTYFB, &dirty);
@@ -600,7 +684,9 @@ pub const Device = struct {
         return handles.FramebufferId.from(fb.fb_id);
     }
 
-    /// Legacy GETFB, returning the framebuffer metadata.
+    /// Legacy GETFB, returning the framebuffer metadata. The returned GEM
+    /// handle is owned by the caller and must be released with
+    /// `closeGemHandle`.
     pub fn getFramebufferLegacy(
         self: *Device,
         fb_id: handles.FramebufferId,

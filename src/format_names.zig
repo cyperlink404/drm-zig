@@ -15,7 +15,7 @@ pub const FormatName = struct {
     len: u8,
 
     pub fn slice(self: *const FormatName) []const u8 {
-        return self.buffer[0..self.len];
+        return self.buffer[0..@min(@as(usize, self.len), self.buffer.len)];
     }
 };
 

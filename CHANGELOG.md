@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Events: `parseEvent` and the buffered event reader now decode UAPI fields
+  from bytes instead of casting the input slice to an aligned struct pointer.
+  Unaligned event buffers are accepted, and malformed buffered events are
+  discarded instead of leaving the reader stuck.
+- Device: document the move-only ownership contract, add `isOpen`, `move`,
+  `takeFd` and `clone`, and add `error.DeviceClosed`.
+- Framebuffer: `destroy` now returns an error and leaves the object valid on
+  failure; add `destroyBestEffort`/`deinit` for cleanup paths. This is
+  source-breaking for `defer fb.destroy();` — use `defer fb.deinit();` when
+  the result does not matter. Dumb buffers gained a checked `destroy` as well.
+- Property: fix `enumName()` returning a slice into a by-value loop copy in
+  optimized builds; names now borrow the property's enum storage.
+- Tests: add UAPI struct-layout/ioctl-number checks, unaligned event parsing,
+  non-blocking event-reader coverage and ownership/cleanup tests.
 - CI: add a `KMS` GitHub Actions workflow that loads vkms on a hosted Ubuntu
   runner and runs the integration test (atomic modeset, page flip, cursor and
   DMA-BUF import) on pushes, pull requests and a weekly schedule.
